@@ -103,3 +103,27 @@ def test_telegram_deployment_uses_notify_preflight_instead_of_direct_enable():
 
     assert "sudo swu-checkin-set-credentials --sync-notify" in deployment
     assert "sudo systemctl enable --now swu-checkin-notify.timer" not in deployment
+
+
+def test_v4_units_are_hardened_and_notifier_compatible():
+    unit = _read("deploy/systemd/swu-checkin-v4.service")
+
+    assert "User=swu-checkin" in unit
+    assert "Group=swu-checkin" in unit
+    assert "StateDirectory=swu-checkin" in unit
+    assert "StateDirectoryMode=0770" in unit
+    assert "ProtectSystem=strict" in unit
+    assert "ReadWritePaths=/var/lib/swu-checkin" in unit
+    assert "SWUDK_STATUS_FILE=/var/lib/swu-checkin/status.json" in unit
+    assert "ExecStart=/opt/swu-checkin-v4/venv/bin/python /opt/swu-checkin-rust-v4/ruishu.py" in unit
+
+
+def test_v4_timer_keeps_existing_shanghai_schedule():
+    timer = _read("deploy/systemd/swu-checkin-v4.timer")
+
+    assert timer.count("Asia/Shanghai") == 3
+    assert "OnCalendar=*-*-* 21:10:00 Asia/Shanghai" in timer
+    assert "OnCalendar=*-*-* 21:29:00 Asia/Shanghai" in timer
+    assert "OnCalendar=*-*-* 21:45:00 Asia/Shanghai" in timer
+    assert "Persistent=false" in timer
+    assert "Unit=swu-checkin-v4.service" in timer

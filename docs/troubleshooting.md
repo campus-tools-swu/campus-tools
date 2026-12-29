@@ -166,6 +166,17 @@ JSON 中 `code` 与进程退出码是不同概念；code 2 的英文名称为 `a
 
 本地保存失败不会改变已经返回的远端结果；CLI/桌面会给出安全提示。不要因磁盘、权限或坏状态文件导致的警告盲目重复签到。桌面定时另有 `desktop-last-run.json` 保存最近一次非敏感结果，包括 probe；它不等同于正式状态文件。
 
+## v4 瑞数 WAF 适配（Chromium 方案）排障
+
+v4 适配器（`deploy/ruishu/ruishu.py` + `swu-checkin-v4.service`）不走 Rust CLI，而是用本机 Chromium 完成门户登录与 EMAP 业务请求。常见现象：
+
+- **`!! TAC never passed`（状态 3）**：TAC 滑块 12 次尝试内未通过。先确认 `/cas/check` 返回体是 `4001` 还是其他；滑块背景变化或拖动偏移异常时，检查 `ruishu.py` 的孔检测阈值与扫描范围，不要盲目连续重跑。
+- **`NO_JQ` 或业务 `ERR:`**：应用页 `WIS_CONFIG` 未就绪或页面未加载完。v4 会轮询最多 5 次；仍失败时手动打开 `APP_URL` 确认 CAS 跳转链是否完整，再检查 `url_app=` 日志。
+- **`getKqInfo code=...`**：应用页返回非 `0` 业务码，多为登录态或权限问题；先跑门户登录确认账号可用，再看 `url_after=` 是否落在融合门户。
+- **状态文件未更新**：v4 复用 `/var/lib/swu-checkin/status.json`；确认 `swu-checkin` 用户对 `/var/lib/swu-checkin` 有写权限（`StateDirectory=swu-checkin`），以及 `SWUDK_STATUS_FILE` 未被覆盖。
+
+完整方案与 unit 说明见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
+
 ## GitHub Actions 延迟
 
 GitHub cron 不保证准点。先查看 workflow 的实际开始时间，不要把排队延迟当成脚本未触发；仓库现有 workflow 的手动触发也会执行正式签到，并没有 probe 模式；具体触发与通知规则见 [GitHub Actions 指南](../GITHUB_ACTIONS.md)。严格时间窗口应选择合适的常在线运行环境，任何部署仍受网络和学校服务影响。

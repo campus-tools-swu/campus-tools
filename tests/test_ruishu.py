@@ -1,0 +1,110 @@
+"""Offline tests for the v4 Ruishu WAF adapter (deploy/ruishu/ruishu.py)."""
+
+from __future__ import annotations
+
+import base64
+import importlib.util
+import json
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+ADAPTER = REPO / "deploy" / "ruishu" / "ruishu.py"
+
+
+def _load_adapter() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("swu_checkin_ruishu", ADAPTER)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_status_codes_match_rust_core() -> None:
+    module = _load_adapter()
+    assert module.NO_TASK == 0
+    assert module.SUCCESS == 1
+    assert module.ALREADY_CHECKED_IN == 2
+    assert module.LOGIN_FAILED == 3
+    assert module.DATA_ERROR == 4
+
+
+def test_tac_ok_accepts_token_and_rejects_failures() -> None:
+    module = _load_adapter()
+    assert module.tac_ok('{"code":200,"data":{"token":"SLIDER2_0f0e0d"}}')
+    assert module.tac_ok('{"code":200,"data":{"token":"x"},"msg":"ok"}')
+    assert not module.tac_ok('{"code":4001,"msg":"基础校验失败"}')
+    assert not module.tac_ok("")
+
+
+@pytest.mark.parametrize(
+    ("code", "message", "successful"),
+    [
+        (0, "今日无签到记录", False),
+        (1, "签到成功", True),
+        (2, "已签到", True),
+        (3, "登录失败", False),
+        (4, "网络错误或数据异常", False),
+    ],
+)
+def test_record_status_payload(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    code: int,
+    message: str,
+    successful: bool,
+) -> None:
+    module = _load_adapter()
+    status = tmp_path / "status.json"
+    monkeypatch.setenv("SWUDK_STATUS_FILE", str(status))
+    module.record_status(code, message)
+    payload = json.loads(status.read_text(encoding="utf-8"))
+    assert payload["successful"] is successful
+    assert payload["attempts"][0]["code"] == code
+    assert payload["attempts"][0]["message"] == message
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits")
+def test_record_status_file_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_adapter()
+    status = tmp_path / "status.json"
+    monkeypatch.setenv("SWUDK_STATUS_FILE", str(status))
+    module.record_status(module.SUCCESS, "签到成功")
+    assert status.stat().st_mode & 0o777 == 0o640
+
+
+def test_find_hole_locates_synthetic_square() -> None:
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    module = _load_adapter()
+    img = np.full((200, 300, 3), 40, np.uint8)
+    img[100:160, 200:260] = (200, 200, 200)
+    src = "data:image/png;base64," + base64.b64encode(cv2.imencode(".png", img)[1].tobytes()).decode("ascii")
+    hole = module.find_hole(src)
+    assert hole is not None
+    assert hole[0] == pytest.approx(230.0, abs=2.0)
+    assert hole[1] == pytest.approx(130.0, abs=2.0)
+
+
+def test_find_hole_returns_none_without_candidate() -> None:
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    module = _load_adapter()
+    img = np.full((200, 300, 3), 40, np.uint8)
+    src = "data:image/png;base64," + base64.b64encode(cv2.imencode(".png", img)[1].tobytes()).decode("ascii")
+    assert module.find_hole(src) is None
+
+
+def test_find_hole_tolerates_bad_base64() -> None:
+    module = _load_adapter()
+    assert module.find_hole("data:image/png;base64,%%%") is None
+
+
+def test_read_creds_prefers_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_adapter()
+    monkeypatch.setenv("SWUDK_USERNAME", "u1")
+    monkeypatch.setenv("SWUDK_PASSWORD", "p1")
+    assert module.read_creds() == ("u1", "p1")

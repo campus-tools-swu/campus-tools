@@ -231,6 +231,23 @@ sudo swu-checkin-set-credentials --sync-notify
 
 （同日切换通知器时保留 `/var/lib/swu-checkin-notify` 与 `/var/lib/swu-checkin` 中的 `notified-*` / `notify-attempt-*` 防重标记，必要时次日再恢复通知 timer。）
 
+### v4 瑞数 WAF 适配（可选并行方案）
+
+学校门户升级为瑞数 WAF 后，纯 `requests` 客户端可能被拦截；v4 适配器改用本机 Chromium 在无头模式完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出（自动带瑞数签名）。它不替换 `swu-checkin.service`，而是作为独立 unit 与旧版共存：
+
+```bash
+# 安装 v4 unit（需先准备 venv：python >= 3.13 + playwright + opencv-python-headless + numpy，
+# 并把 Playwright 浏览器解压到 /opt/swu-checkin-v4/ms-playwright）
+sudo install -m 0644 deploy/systemd/swu-checkin-v4.service /etc/systemd/system/swu-checkin-v4.service
+sudo install -m 0644 deploy/systemd/swu-checkin-v4.timer /etc/systemd/system/swu-checkin-v4.timer
+sudo systemctl daemon-reload
+systemd-analyze verify swu-checkin-v4.service swu-checkin-v4.timer
+sudo systemctl start swu-checkin-v4.service        # 只读验证：应看到 status recorded
+sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
+```
+
+v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；切换到 v4 后停用旧 `swu-checkin.timer` 即可，回滚时反向操作。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
+
 ---
 
 ## 故障排查与手动控制

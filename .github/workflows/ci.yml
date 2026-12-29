@@ -113,6 +113,9 @@ jobs:
           sudo install -m 0755 /usr/bin/true /opt/swu-checkin-rust/bin/swu-checkin-notify
           sudo install -m 0600 /dev/null /etc/swu-checkin/credentials.env
           sudo install -m 0600 /dev/null /etc/swu-checkin/notify.env
+          sudo install -d /opt/swu-checkin-v4/venv/bin /opt/swu-checkin-rust-v4
+          sudo install -m 0755 /usr/bin/true /opt/swu-checkin-v4/venv/bin/python
+          sudo install -m 0755 /usr/bin/true /opt/swu-checkin-rust-v4/ruishu.py
           systemd-analyze verify deploy/systemd/*.service deploy/systemd/*.timer
           systemd-analyze verify deploy/systemd-rust/*.service deploy/systemd-rust/*.timer
 
