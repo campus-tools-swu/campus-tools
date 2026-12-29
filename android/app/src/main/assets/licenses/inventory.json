@@ -743,6 +743,20 @@
       "source": "https://crates.io/crates/getrandom/0.2.17"
     },
     {
+      "path": "assets/licenses/Rust/getrandom-0.3.4/LICENSE-APACHE",
+      "sha256": "aaff376532ea30a0cd5330b9502ad4a4c8bf769c539c87ffe78819d188a18ebf",
+      "component": "getrandom",
+      "version": "0.3.4",
+      "source": "https://crates.io/crates/getrandom/0.3.4"
+    },
+    {
+      "path": "assets/licenses/Rust/getrandom-0.3.4/LICENSE-MIT",
+      "sha256": "42fa16951ce7f24b5a467a40e5b449a1d41e662f97ca779864f053f39e097737",
+      "component": "getrandom",
+      "version": "0.3.4",
+      "source": "https://crates.io/crates/getrandom/0.3.4"
+    },
+    {
       "path": "assets/licenses/Rust/getrandom-0.4.3/LICENSE-APACHE",
       "sha256": "aaff376532ea30a0cd5330b9502ad4a4c8bf769c539c87ffe78819d188a18ebf",
       "component": "getrandom",
@@ -3973,6 +3987,15 @@
       "license_files": [
         "assets/licenses/Rust/getrandom-0.2.17/LICENSE-APACHE",
         "assets/licenses/Rust/getrandom-0.2.17/LICENSE-MIT"
+      ]
+    },
+    {
+      "name": "getrandom",
+      "version": "0.3.4",
+      "license": "MIT OR Apache-2.0",
+      "license_files": [
+        "assets/licenses/Rust/getrandom-0.3.4/LICENSE-APACHE",
+        "assets/licenses/Rust/getrandom-0.3.4/LICENSE-MIT"
       ]
     },
     {
