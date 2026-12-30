@@ -30,7 +30,7 @@ sudo systemctl start swu-checkin-v4.service        # 只读验证
 sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
 ```
 
-unit 要点：专用 `swu-checkin` 用户、`ProtectSystem=strict`、`ProtectHome=read-only`、`ReadWritePaths=/var/lib/swu-checkin`、`TimeoutStartSec=300`；凭据仍读 `0600 root:root` 的 `/etc/swu-checkin/credentials.env`（`SWUDK_USERNAME` / `SWUDK_PASSWORD`），不要把账号写进 unit。
+unit 要点：专用 `swu-checkin` 用户、`ProtectSystem=strict`、`ProtectHome=read-only`、`ReadWritePaths=/var/lib/swu-checkin`、`TimeoutStartSec=600`（TAC 最多 12 轮、每轮最多 21 档拖拽，最坏约 6–7 分钟，留足余量避免被 systemd 提前杀掉导致 status.json 不更新）；凭据仍读 `0600 root:root` 的 `/etc/swu-checkin/credentials.env`（`SWUDK_USERNAME` / `SWUDK_PASSWORD`），不要把账号写进 unit。
 
 ## 状态与通知
 

@@ -116,6 +116,7 @@ def test_v4_units_are_hardened_and_notifier_compatible():
     assert "ReadWritePaths=/var/lib/swu-checkin" in unit
     assert "SWUDK_STATUS_FILE=/var/lib/swu-checkin/status.json" in unit
     assert "ExecStart=/opt/swu-checkin-v4/venv/bin/python /opt/swu-checkin-rust-v4/ruishu.py" in unit
+    assert "TimeoutStartSec=600" in unit
 
 
 def test_v4_timer_keeps_existing_shanghai_schedule():

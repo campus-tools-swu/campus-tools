@@ -175,7 +175,7 @@ v4 适配器（`deploy/ruishu/ruishu.py` + `swu-checkin-v4.service`）不走 Rus
 - **`getKqInfo code=...`**：应用页返回非 `0` 业务码，多为登录态或权限问题；先跑门户登录确认账号可用，再看 `url_after=` 是否落在融合门户。
 - **状态文件未更新**：v4 复用 `/var/lib/swu-checkin/status.json`；确认 `swu-checkin` 用户对 `/var/lib/swu-checkin` 有写权限（`StateDirectory=swu-checkin`），以及 `SWUDK_STATUS_FILE` 未被覆盖。
 
-完整方案与 unit 说明见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
+完整方案与 unit 说明见 [瑞数 WAF 与 TAC 滑块适配](ruishu-waf.md)。
 
 ## GitHub Actions 延迟
 
