@@ -74,7 +74,7 @@ def test_actions_use_locked_dependencies_and_shanghai_timezone():
     assert "uv sync --locked --all-groups --python 3.13" in ci
     assert "actionlint/cmd/actionlint@v1.7.7" in ci
     assert "systemd-analyze verify deploy/systemd/*.service deploy/systemd/*.timer" in ci
-    assert "systemd-analyze verify deploy/systemd-rust/*.service deploy/systemd-rust/*.timer" in ci
+    assert "systemd-analyze verify deploy/systemd/*.service deploy/systemd/*.timer" in ci
     assert "uv lock --check" in ci
     assert "verify-state-permissions.sh" in ci
 

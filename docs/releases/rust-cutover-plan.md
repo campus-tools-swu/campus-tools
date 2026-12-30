@@ -131,8 +131,8 @@
 
 1. 先停用所有定时器并等待已运行的服务完全结束（不强行中止可能正在提交的请求）：
    ```bash
-   sudo systemctl disable --now swu-checkin.timer swu-checkin-notify.timer swu-checkin-rust-notify.timer 2>/dev/null || true
-   systemctl is-active swu-checkin.service swu-checkin-probe.service swu-checkin-notify.service swu-checkin-rust-notify.service || true
+   sudo systemctl disable --now swu-checkin.timer swu-checkin-notify.timer 2>/dev/null || true
+   systemctl is-active swu-checkin.service swu-checkin-probe.service swu-checkin-notify.service || true
    ```
 2. 将 `/opt/swu-checkin` symlink 原子切回原 Python v2.4.1 release 目录（`<python_release_dir>` 为部署前记录的绝对路径）：
    ```bash

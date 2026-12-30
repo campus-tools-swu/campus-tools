@@ -615,9 +615,9 @@ swu-checkin/
 
 **Files:**
 - Create: `scripts/linux/build-rust.sh`
-- Create: `deploy/systemd-rust/swu-checkin.service`
-- Create: `deploy/systemd-rust/swu-checkin-probe.service`
-- Create: `deploy/systemd-rust/swu-checkin-notify.service`
+- Create: `deploy/systemd/swu-checkin.service`
+- Create: `deploy/systemd/swu-checkin-probe.service`
+- Create: `deploy/systemd/swu-checkin-notify.service`
 - Create: `.github/workflows/rust-cli.yml`
 - Create: `.github/workflows/checkin-rust.yml`（灰度迁移期与现有 `checkin.yml` 并存，Phase 7 切换）
 - Test: `tests/test_rust_linux_packaging.py`
@@ -645,7 +645,7 @@ swu-checkin/
   - Expected: PASS，压缩包 `≤ 25 MiB`，无 Python 依赖。
 
 - [ ] **Step 5: Commit**
-  - `git add scripts/linux deploy/systemd-rust .github/workflows/rust-cli.yml .github/workflows/checkin-rust.yml tests/test_rust_linux_packaging.py`
+  - `git add scripts/linux deploy/systemd .github/workflows/rust-cli.yml .github/workflows/checkin-rust.yml tests/test_rust_linux_packaging.py`
   - `git commit -m "build(linux): add low-glibc Rust CLI packaging, systemd units, and Actions workflow"`
 
 ---

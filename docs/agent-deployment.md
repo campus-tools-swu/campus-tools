@@ -41,7 +41,7 @@
    - 如果是升级：`swu-checkin.service` 与 `swu-checkin-probe.service` 切换到 `/opt/swu-checkin-rust/bin/swu-checkin`（保持 `User=swu-checkin`、`WorkingDirectory=/opt/swu-checkin-rust`、`EnvironmentFile=/etc/swu-checkin/credentials.env`、`SWUDK_STATUS_FILE=/var/lib/swu-checkin/status.json`、`SWUDK_LOCK_FILE=/var/lib/swu-checkin/checkin.lock`）。
    - 关键通知兼容判断：
      * 检查 `/etc/swu-checkin/notify.env` 是否配置了 `SWUDK_TELEGRAM_BOT_TOKEN`（直连 Telegram Bot API）或存在原有 `User=root` 的 OpenClaw drop-in / `/root/.openclaw`。
-     * 如果当前使用 OpenClaw 发送通知（未配置 `SWUDK_TELEGRAM_BOT_TOKEN`），请明确告知我并保留原 `swu-checkin-notify.service` 及其 drop-in 不动（Rust `status.json` 与 Python 完全互通）；仅当配置了直连 Bot Token 或邮件通知且我要迁移通知器时，才切换到 `deploy/systemd/swu-checkin-rust-notify.service`。
+     * 如果当前使用 OpenClaw 发送通知（未配置 `SWUDK_TELEGRAM_BOT_TOKEN`），请明确告知我并保留原 `swu-checkin-notify.service` 及其 drop-in 不动（Rust `status.json` 与 Python 完全互通）；仅当配置了直连 Bot Token 或邮件通知且我要迁移通知器时，才切换到 `deploy/systemd/swu-checkin-notify.service`。
    - 执行 `sudo systemctl daemon-reload` 和 `sudo systemd-analyze verify`。
 
 4. 验收测试（先离线再只读，不主动触发正式签到）：
@@ -137,7 +137,7 @@
 
 ## 场景六：v4 瑞数 WAF 适配部署（Chromium 方案）
 
-适用对象：门户被瑞数 WAF 拦截、Rust CLI 登录链异常或需要独立验证的 Linux 主机。v4 适配器（`deploy/ruishu/ruishu.py`）用无头 Chromium 完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出；它与 `swu-checkin.service` 共存互不替换。把这段发给 Agent：
+适用对象：门户被瑞数 WAF 拦截、Rust CLI 登录链异常或需要独立验证的 Linux 主机。v4 适配器（`deploy/ruishu/ruishu.py`）用无头 Chromium 完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出；v4 为统一主线，`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式签到入口，状态仍写同一 `/var/lib/swu-checkin/status.json`，通知器无需改动。把这段发给 Agent：
 
 ```text
 请帮我把这台 Linux 服务器部署 swu-checkin v4 瑞数 WAF 适配（deploy/ruishu/ruishu.py + swu-checkin-v4.service）。请严格遵守以下要求与安全边界：
@@ -147,7 +147,8 @@
    - 确认旧 `swu-checkin.service` / `swu-checkin-v4.service` 状态，同一账号只保留一套正式调度。
 2. 准备 venv：`/opt/swu-checkin-v4/venv`（python3.13 + playwright + opencv-python-headless + numpy），放置 `ruishu.py` 到 `/opt/swu-checkin-rust-v4/`，并把 Playwright Chromium 解压到 `/opt/swu-checkin-v4/ms-playwright`（unit 已设 `PLAYWRIGHT_BROWSERS_PATH`）。
 3. 安装 `swu-checkin-v4.service` / `swu-checkin-v4.timer` 到 `/etc/systemd/system/`，`daemon-reload` 后 `systemd-analyze verify` 通过。
-4. 触发一次 `sudo systemctl start swu-checkin-v4.service` 只读验证：日志应出现 TAC 通过、`getKqInfo code=0`、`status recorded: [...]`，且 `Result=success`；TAC 12 轮内未通过会记 `3`（登录失败）属正常保护，不要盲目连续重跑。
+4. 静态验收（不访问学校接口）：`ruff check` / `ruff format --check` / `pytest` / `systemd-analyze verify swu-checkin-v4.service swu-checkin-v4.timer` 全绿；离线合成数据回放确认状态码映射与 `finish()` 行为。
+5. 首次真实运行须先取得校方允许并由本人确认：`sudo systemctl start swu-checkin-v4.service` 即经 `addKqInfo.do` **真实提交一次签到**（不是只读）。日志应出现 TAC 通过、`getKqInfo code=0`、`status recorded: [...]`，且 `Result=success`；TAC 12 轮内未通过会记 `3`（登录失败）属正常保护，不要盲目连续重跑。
 5. 验证通过后 `sudo systemctl enable --now swu-checkin-v4.timer`（21:10 / 21:29 / 21:45 Asia/Shanghai）。
 6. 全程禁止打印 `credentials.env`、`notify.env`、token 或坐标；回滚时停用 v4 timer、恢复备份 unit 并重新 enable 旧 timer。
 ```

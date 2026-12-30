@@ -117,7 +117,6 @@ jobs:
           sudo install -m 0755 /usr/bin/true /opt/swu-checkin-v4/venv/bin/python
           sudo install -m 0755 /usr/bin/true /opt/swu-checkin-rust-v4/ruishu.py
           systemd-analyze verify deploy/systemd/*.service deploy/systemd/*.timer
-          systemd-analyze verify deploy/systemd-rust/*.service deploy/systemd-rust/*.timer
 
       - name: 状态文件 Unix 权限验证
         run: sudo bash deploy/verify-state-permissions.sh

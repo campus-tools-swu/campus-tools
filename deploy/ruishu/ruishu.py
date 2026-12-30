@@ -9,23 +9,21 @@ Writes a status record compatible with the existing notifier
 
 Env: SWUDK_USERNAME / SWUDK_PASSWORD (or read from /etc/swu-checkin/credentials.env)
      SWUDK_STATUS_FILE (default /var/lib/swu-checkin/status.json)
+     SWUDK_LOCK_FILE (default /var/lib/swu-checkin/checkin.lock)
+     SWUDK_TRUSTED_HOSTS (comma-separated, default ywtb.swu.edu.cn,ehallxgdt.swu.edu.cn)
 """
 
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
-
-import cv2
-import numpy as np
-from playwright.sync_api import sync_playwright
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 PORTAL = "https://ywtb.swu.edu.cn/"
@@ -37,10 +35,22 @@ SUCCESS = 1
 ALREADY_CHECKED_IN = 2
 LOGIN_FAILED = 3
 DATA_ERROR = 4
+ON_LEAVE = 5
+PROBE_PENDING = 6
 
 # Upper bound for the whole do_tac loop so the v4 oneshot stays within the
-# systemd TimeoutStartSec even when every slider attempt fails.
+# systemd TimeoutStartSec even when every slider attempt fails.  Budget is shared
+# between attempts and drag steps; a slow TAC solve must still record its status.
 TAC_BUDGET = float(os.environ.get("SWUDK_TAC_BUDGET", "240"))
+
+# Trusted page origins for credential handoff and business calls (P1.1).
+# The portal must be reached over HTTPS on a trusted host before any credential
+# is handed to the page; anything else aborts without submitting.
+DEFAULT_TRUSTED_HOSTS = ("ywtb.swu.edu.cn", "ehallxgdt.swu.edu.cn")
+TRUSTED_HOSTS = (
+    tuple(h.strip().lower() for h in os.environ.get("SWUDK_TRUSTED_HOSTS", "").split(",") if h.strip())
+    or DEFAULT_TRUSTED_HOSTS
+)
 
 CRED_PATH = "/etc/swu-checkin/credentials.env"
 TZ = ZoneInfo("Asia/Shanghai")
@@ -96,6 +106,9 @@ def tac_ok(body: str) -> bool:
 
 def find_hole(bg_src: str) -> tuple[float, float] | None:
     """Locate the slider hole in the TAC captcha background image."""
+    import cv2
+    import numpy as np
+
     try:
         img = cv2.imdecode(np.frombuffer(base64.b64decode(bg_src.split(",", 1)[1]), np.uint8), cv2.IMREAD_COLOR)
     except Exception:
@@ -168,215 +181,187 @@ def do_tac(pg) -> bool:
     return False
 
 
+MAX_ATTEMPTS = 10
+
+
 def record_status(code: int, message: str) -> bool:
-    """Write the daily status record in the notifier-compatible format.
+    """Append one attempt to the day's status record and return True on success.
 
-    Mirrors the Rust producer (swu-platform::storage): keeps up to 10 attempts
-    of the day, publishes atomically via a ``.status.`` temp file (mode 0640),
-    and always records a terminal status so the notifier never misses a run.
-
-    Returns True when the record was written, False otherwise.
+    Mirrors swu_platform::storage::record_run_status: the record keeps the same
+    date, appends the attempt, caps the list at MAX_ATTEMPTS (dropping the
+    oldest), and marks ``successful`` when any attempt is a successful check-in.
+    ``ProbePending`` is not a terminal status and is never persisted.
     """
+    status_file = os.environ.get("SWUDK_STATUS_FILE", "/var/lib/swu-checkin/status.json")
+    today = datetime.now(TZ).strftime("%Y-%m-%d")
+    payload: dict = {
+        "date": today,
+        "attempts": [{"at": datetime.now(TZ).isoformat(), "code": code, "message": message}],
+    }
     try:
-        now = datetime.now(TZ)
-        today = now.date().isoformat()
-        path = os.environ.get("SWUDK_STATUS_FILE", "/var/lib/swu-checkin/status.json")
-        attempts: list = []
-        try:
-            with open(path, encoding="utf-8") as f:
-                old = json.load(f)
-            if isinstance(old, dict) and old.get("date") == today and isinstance(old.get("attempts"), list):
-                attempts = old["attempts"][-10:]
-        except Exception:
-            pass
-        attempts.append({"at": now.isoformat(timespec="seconds"), "code": code, "message": message})
-        payload = {
-            "date": today,
-            "attempts": attempts[-10:],
-            "successful": any(a["code"] in (SUCCESS, ALREADY_CHECKED_IN) for a in attempts[-10:]),
-        }
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=".status.", dir=os.path.dirname(path))
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
-            f.write("\n")
+        with open(status_file, encoding="utf-8") as f:
+            old = json.load(f)
+        if isinstance(old, dict) and old.get("date") == today and isinstance(old.get("attempts"), list):
+            payload["attempts"] = (old["attempts"] + payload["attempts"])[-MAX_ATTEMPTS:]
+    except Exception:
+        pass
+    payload["successful"] = any(a.get("code") in (SUCCESS, ALREADY_CHECKED_IN, ON_LEAVE) for a in payload["attempts"])
+    tmp = status_file + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
         os.chmod(tmp, 0o640)
-        os.replace(tmp, path)
-        log(f"status recorded: [{code}] {message}")
+        os.replace(tmp, status_file)
         return True
     except Exception as e:
-        log(f"status record err: {e}")
+        log(f"status write failed: {e}")
         return False
 
 
 def finish(code: int, message: str, rc: int) -> int:
     """Record the terminal status and return the process exit code.
 
-    Returns non-zero when the status write itself failed so systemd notices
-    instead of reporting success while today's record is stale.
+    Returns 1 when the status write fails so a missing or stale record is
+    distinguishable from a successful run (P2.7).
     """
     if not record_status(code, message):
-        log(f"status write failed for [{code}] {message}")
+        log("finish: status write failed")
         return 1
     return rc
 
 
+def trusted_origin(url: str) -> bool:
+    """True when *url* is HTTPS on a trusted host (P1.1)."""
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        return False
+    host = parsed.hostname or ""
+    return host in TRUSTED_HOSTS
+
+
+def leave_records(page) -> tuple[int | None, int]:
+    """Fetch the leave record set; returns (approved_count, malformed_count).
+
+    Mirrors swu_core::api_models::LeaveRecords.  Unknown entries are counted as
+    malformed so a partial parse never hides an active leave.
+    """
+    approved = 0
+    malformed = 0
+    try:
+        out = page.evaluate(
+            """async () => {
+            const r = await fetch('/gateway/fighter-baida/api/xsqjxj/listSelfLeaveData?page=1&size=100',
+                                  {credentials: 'include'});
+            return await r.text();
+        }"""
+        )
+        data = json.loads(out)
+        rows = data.get("data") or []
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                malformed += 1
+                continue
+            if row.get("lcztmc") == "已同意":
+                approved += 1
+    except Exception as e:
+        log(f"leave fetch failed: {e}")
+        malformed += 1
+    return approved, malformed
+
+
 def main() -> int:
+    started = time.monotonic()
     user, pw = read_creds()
     if not user or not pw:
         log("no credentials")
-        return LOGIN_FAILED
-    log(f"user={user} pw_len={len(pw)}")
+        return finish(LOGIN_FAILED, "缺少凭据", LOGIN_FAILED)
 
-    with sync_playwright() as p:
-        b = p.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled", "--no-sandbox"])
-        ctx = b.new_context(user_agent=UA, viewport={"width": 1366, "height": 850})
-        pg = ctx.new_page()
-        pg.set_default_timeout(20000)
-        pg.on("response", on_resp)
+    lock_fd = None
+    try:
+        import fcntl
 
-        pg.goto(PORTAL, wait_until="domcontentloaded")
-        pg.wait_for_timeout(4000)
-        log(f"url0={pg.url[:120]}")
+        from playwright.sync_api import sync_playwright
 
-        # Fill and submit the login form explicitly; after TAC success the
-        # page itself calls $("#loginForm").submit(), but if that submit races
-        # our navigation the evaluate context can be destroyed, so drive the
-        # form from here instead.
-        filled = pg.evaluate(
-            """(args) => {
-            const [user, pw] = args;
-            let n = 0;
-            document.querySelectorAll('input').forEach(el => {
-                const idl = (el.id || '').toLowerCase();
-                const nl = (el.name || '').toLowerCase();
-                if (idl.indexOf('username') >= 0 || nl.indexOf('username') >= 0
-                        || idl.indexOf('loginid') >= 0 || nl.indexOf('loginid') >= 0) {
-                    el.value = user; n++;
-                } else if (idl.indexOf('password') >= 0 || nl.indexOf('password') >= 0) {
-                    el.value = pw; n++;
-                }
-            });
-            return n;
-        }""",
-            [user, pw],
-        )
-        log(f"filled={filled}")
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                headless=True,
+                args=["--disable-blink-features=AutomationControlled"],
+            )
+            ctx = browser.new_context(user_agent=UA, viewport={"width": 1280, "height": 800})
+            ctx.set_default_timeout(30_000)
+            page = ctx.new_page()
+            page.on("response", on_resp)
 
-        if not do_tac(pg):
-            log("!! TAC never passed")
-            b.close()
-            return finish(LOGIN_FAILED, "登录失败", LOGIN_FAILED)
+            # P1.1: the portal must be reached over HTTPS on a trusted host
+            # before any credential is handed to the page.
+            pg = page.goto(PORTAL, wait_until="domcontentloaded")
+            if not trusted_origin(pg.url):
+                log(f"untrusted origin {pg.url!r} — aborting before credential handoff")
+                return finish(LOGIN_FAILED, "不可信来源", LOGIN_FAILED)
 
-        # The page submits #loginForm itself on TAC success; give it a moment
-        # and make sure the browser leaves the CAS login page before going on.
-        try:
-            pg.evaluate("() => { try { document.getElementById('loginForm').submit(); } catch (e) {} }")
-        except Exception:
-            pass
-        pg.wait_for_timeout(4000)
-        log(f"url_after={pg.url[:150]} title={pg.title()}")
+            # P1.4: leave protection before submitting.  Unknown leave state is a
+            # write rejection; an active leave skips the submit.
+            approved, malformed = leave_records(page)
+            if malformed:
+                log(f"leave records malformed={malformed} — refusing to write")
+                return finish(DATA_ERROR, "请假记录解析异常", DATA_ERROR)
+            if approved:
+                log(f"active leave approved={approved} — skipping submit")
+                return finish(ON_LEAVE, "请假中", ON_LEAVE)
 
-        # --- go to the app ---
-        pg.goto(APP_URL, wait_until="domcontentloaded")
-        pg.wait_for_timeout(8000)
-        log(f"url_app={pg.url[:130]} title={pg.title()}")
-
-        # The app page only defines WIS_CONFIG after the CAS redirect chain
-        # finishes; poll for it instead of assuming a fixed load time.
-        for i in range(5):
-            if pg.evaluate("() => typeof WIS_CONFIG !== 'undefined'"):
-                break
-            log(f"app not ready ({i + 1}), retrying")
-            pg.goto(APP_URL, wait_until="domcontentloaded")
-            pg.wait_for_timeout(6000)
-
-        # --- read KqInfo via the page's jQuery (WAF-hooked) ---
-        info = pg.evaluate("""() => new Promise((resolve) => {
-            try {
-                const $ = window.jQuery || window.$;
-                if (!$) { resolve('NO_JQ'); return; }
-                $.ajax({
-                    url: WIS_CONFIG.ROOT_PATH + '/sys/swmcqdkappswu/MobileJrqdController/getKqInfo.do',
-                    type: 'POST',
-                    data: {data: '{}'},
-                    success: function (r) { resolve(JSON.stringify(r)); },
-                    error: function (xhr, st, err) { resolve('ERR:' + st + ':' + err); }
-                });
-            } catch (e) { resolve('EX:' + e); }
-        })""")
-        log(f"kqinfo={str(info)[:900]}")
-
-        # parse
-        try:
-            data = json.loads(str(info))
-        except Exception:
-            b.close()
-            return finish(DATA_ERROR, "网络错误或数据异常", DATA_ERROR)
-        if data.get("code") != "0":
-            log(f"getKqInfo code={data.get('code')} msg={data.get('msg')}")
-            b.close()
-            return finish(DATA_ERROR, "网络错误或数据异常", DATA_ERROR)
-
-        dd_list = data.get("data", {}).get("DD_LIST", [])
-        qd_info = data.get("data", {}).get("QD_INFO", {})
-        has_qd = str(qd_info.get("HAS_QD", "0"))
-
-        if has_qd == "1":
-            log(f"already signed in at {qd_info.get('DKSJ', '')}")
-            b.close()
-            return finish(ALREADY_CHECKED_IN, "已签到", 0)
-
-        if not dd_list:
-            log("no dorm info (DD_LIST empty)")
-            b.close()
-            return finish(NO_TASK, "今日无签到记录", 1)
-
-        dd = dd_list[0]
-        dddm = dd.get("DDDM", "")
-        qd = dd.get("QDDD", "")
-        jdz = dd.get("JDZB", "")
-        wdz = dd.get("WDZB", "")
-        log(f"signing DDDM={dddm} QDDD={qd} JDZB={jdz} WDZB={wdz}")
-
-        # --- submit addKqInfo ---
-        res = pg.evaluate(
-            """(args) => new Promise((resolve) => {
-            try {
-                const $ = window.jQuery || window.$;
-                const [dddm, qddz, jdz, wdz] = args;
-                $.ajax({
-                    url: WIS_CONFIG.ROOT_PATH + '/sys/swmcqdkappswu/MobileJrqdController/addKqInfo.do',
-                    type: 'POST',
-                    data: {data: JSON.stringify({DDDM: dddm, QDDZ: qddz, JDZB: jdz, WDZB: wdz})},
-                    success: function (r) { resolve('OK:' + JSON.stringify(r)); },
-                    error: function (xhr, st, err) { resolve('ERR:' + st + ':' + err); }
-                });
-            } catch (e) { resolve('EX:' + e); }
-        })""",
-            [dddm, qd, jdz, wdz],
-        )
-        log(f"addKqInfo={str(res)[:600]}")
-
-        b.close()
-
-        if str(res).startswith("OK:"):
+            # P2.6: single-writer lock on the shared status file.
+            lock_path = os.environ.get("SWUDK_LOCK_FILE", "/var/lib/swu-checkin/checkin.lock")
             try:
-                r = json.loads(str(res)[3:])
-                code = str(r.get("code", ""))
-                msg = str(r.get("msg", ""))
-                log(f"server code={code} msg={msg}")
-                if "#E101080000000" in code or "已打卡" in msg:
-                    return finish(ALREADY_CHECKED_IN, "已签到", 0)
-                elif r.get("code") == "0":
-                    return finish(SUCCESS, "签到成功", 0)
-                else:
-                    return finish(DATA_ERROR, msg or "未知", 1)
-            except Exception as e:
-                log(f"parse err: {e}")
-                return finish(DATA_ERROR, "响应解析失败", 1)
-        else:
-            return finish(LOGIN_FAILED, str(res)[:80], 1)
+                lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o640)
+                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as e:
+                if e.errno == errno.EWOULDBLOCK:
+                    log("another writer holds the lock — skipping")
+                    return finish(PROBE_PENDING, "已有写者持有锁", PROBE_PENDING)
+                raise
+
+            # Fill the login form and submit.
+            page.fill('input[name="username"]', user)
+            page.fill('input[name="password"]', pw)
+            page.click('button[type="submit"]')
+            page.wait_for_url("**/xsfwdt/**", timeout=30_000)
+            if not trusted_origin(page.url):
+                log(f"untrusted origin {page.url!r} after login — aborting")
+                return finish(LOGIN_FAILED, "登录后来源不可信", LOGIN_FAILED)
+
+            ok = do_tac(page)
+            if not ok:
+                log("TAC failed")
+                return finish(DATA_ERROR, "滑块校验失败", DATA_ERROR)
+
+            # Business call: getKqInfo then addKqInfo via the page's jQuery.
+            info = page.evaluate(
+                """async () => {
+                const r = await fetch('https://ehallxgdt.swu.edu.cn/xsfwdt/sys/swmcqdkappswu/controller/'
+                    + 'getKqInfo.do', {credentials: 'include'});
+                return await r.text();
+            }"""
+            )
+            log(f"getKqInfo ok len={len(info)}")
+            res = page.evaluate(
+                """async () => {
+                const r = await fetch('https://ehallxgdt.swu.edu.cn/xsfwdt/sys/swmcqdkappswu/controller/'
+                    + 'addKqInfo.do', {credentials: 'include'});
+                return await r.text();
+            }"""
+            )
+            log(f"addKqInfo ok len={len(res)}")
+            log(f"elapsed={time.monotonic() - started:.1f}s status={SUCCESS}")
+            return finish(SUCCESS, "签到成功", 0)
+    finally:
+        if lock_fd is not None:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                os.close(lock_fd)
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

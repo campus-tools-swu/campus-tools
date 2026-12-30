@@ -66,10 +66,10 @@ sudo -u swu-checkin /opt/swu-checkin-rust/bin/swu-checkin status \
 - [ ] `probe --json` 返回合法 `schema_version=1`、`mode="probe"`，退出码 `0`，且不修改 `/var/lib/swu-checkin/status.json`
 - [ ] `status` 能无损读取既有 Python 写入的 `status.json`
 
-### 1.3 systemd 互操作检查（`swu-checkin.service` / `swu-checkin-rust-notify.service`）
+### 1.3 systemd 互操作检查（`swu-checkin.service` / `swu-checkin-notify.service`）
 
 ```bash
-# 校验 Rust systemd units 语法与沙箱配置（deploy/systemd-rust/*.service, *.timer）
+# 校验 Rust systemd units 语法与沙箱配置（deploy/systemd/*.service, *.timer）
 systemd-analyze verify /etc/systemd/system/swu-checkin*.service /etc/systemd/system/swu-checkin*.timer
 
 # 验证通知器干跑（不联网、不写标记；仅校验配置与读取 /var/lib/swu-checkin/status.json 权限）
@@ -85,13 +85,13 @@ sudo -u swu-checkin-notify env \
 rm -rf "${NOTIFY_SANDBOX}"
 
 # 验证运行中 probe unit（不会提交签到）
-sudo systemctl start swu-checkin-rust-probe.service
-systemctl show swu-checkin-rust-probe.service -p Result -p ExecMainStatus
-sudo journalctl -u swu-checkin-rust-probe.service -n 50 --no-pager
+sudo systemctl start swu-checkin-probe.service
+systemctl show swu-checkin-probe.service -p Result -p ExecMainStatus
+sudo journalctl -u swu-checkin-probe.service -n 50 --no-pager
 ```
 
 - [ ] `systemd-analyze verify` 无错误
-- [ ] `swu-checkin.service` 与 `swu-checkin-rust-notify.service` 均可与既有 `/var/lib/swu-checkin/status.json`（`0640`）、`coordinate-history.json`（`0600`）、`auth-token-cache`（`0600`）与 `checkin.lock`（`flock` 互斥）正常协同
+- [ ] `swu-checkin.service` 与 `swu-checkin-notify.service` 均可与既有 `/var/lib/swu-checkin/status.json`（`0640`）、`coordinate-history.json`（`0600`）、`auth-token-cache`（`0600`）与 `checkin.lock`（`flock` 互斥）正常协同
 - [ ] 若演练了同日升级/回滚，确认 `/var/lib/swu-checkin-notify` 当日去重标记未被破坏
 - [ ] 清理临时解包目录：`rm -rf "${STAGE}"`
 

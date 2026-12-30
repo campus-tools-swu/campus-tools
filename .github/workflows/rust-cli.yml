@@ -28,7 +28,7 @@ on:
       - "crates/swu-ocr/**"
       - "scripts/linux/build-rust.sh"
       - "scripts/rust/prepare_ocr_assets.py"
-      - "deploy/systemd-rust/**"
+      - "deploy/systemd/**"
       - "packaging/rust/**"
       - ".github/workflows/rust-cli.yml"
 

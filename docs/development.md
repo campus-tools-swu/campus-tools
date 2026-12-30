@@ -25,7 +25,7 @@ GitHub Release 资产、临时 Actions artifact 和源码 checkout 是不同交�
 | [`crates/swu-cli`](../crates/swu-cli/) | 原生 CLI：`setup` / `doctor` / `probe` / `run` / `status` / `notify` / `admin set-credentials`（含 `no-ocr` 变体） |
 | [`crates/swu-desktop`](../crates/swu-desktop/) | Windows & macOS 桌面应用：Slint `1.16.1` UI、后台状态控制器、`AboutSlint` 署名弹窗 |
 | [`crates/swu-android-ffi`](../crates/swu-android-ffi/) | Android UniFFI 原生绑定：双 ABI `libswu_android_ffi.so`（16 KB 页对齐），取代 Chaquopy/CPython |
-| [`deploy/`](../deploy/) | Linux systemd units（`deploy/systemd/` 与 `deploy/systemd-rust/`）、凭据录入器与 Unix 权限校验 |
+| [`deploy/`](../deploy/) | Linux systemd units（`deploy/systemd/`）、凭据录入器与 Unix 权限校验 |
 | [`deploy/ruishu/`](../deploy/ruishu/) | v4 瑞数 WAF 适配 `ruishu.py`：无头 Chromium 过 TAC 滑块、EMAP 业务请求经页面 jQuery、状态写 `/var/lib/swu-checkin/status.json` |
 | [`scripts/rust/`](../scripts/rust/)、[`packaging/rust/`](../packaging/rust/) | ONNX Runtime / ddddocr SHA-256 锁定清单、Linux/Cross 构建与 GLIBC/许可核对 |
 | [`scripts/windows/`](../scripts/windows/)、[`packaging/windows/`](../packaging/windows/) | `build-rust.ps1`、Inno Setup `swu-checkin-rust.iss` 与原地升级验证 (`verify-rust-upgrade.ps1`) |
@@ -116,7 +116,7 @@ cargo test --locked -p swu-platform
 Linux CI 还执行以下检查：
 
 - actionlint `v1.7.7` 校验所有 `.github/workflows/*.yml`
-- `systemd-analyze verify` 校验 `deploy/systemd/*.service`/`*.timer` 与 `deploy/systemd-rust/*.service`/`*.timer`，需要预先存在专用用户、占位可执行文件和环境文件，完整准备步骤见 [`ci.yml`](../.github/workflows/ci.yml)
+- `systemd-analyze verify` 校验 `deploy/systemd/*.service`/`*.timer`，需要预先存在专用用户、占位可执行文件和环境文件，完整准备步骤见 [`ci.yml`](../.github/workflows/ci.yml)
 - `deploy/verify-state-permissions.sh` 需要 root、运行中的 systemd 和 `swu-checkin` 用户；它在临时目录验证状态 `0640`、同组读取/写通知标记、无关用户读取被拒绝
 - Rust 依赖安全与许可证审计通过 `cargo deny --frozen check` 完成
 
@@ -134,7 +134,7 @@ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
 | --- | --- |
 | `changes` | 验证事件、ImgBot 身份与实际 Git 文件差异，输出 `preview_only` |
 | `preview-quality`（仅图片路径） | 预览验证器的接受/拒绝用例，以及实际像素和颜色配置无损检查 |
-| `linux-quality`（Ubuntu 24.04） | 全部 `pytest`、Ruff lint/format、`mypy`、`uv lock --check`、actionlint、`deploy/systemd` 与 `deploy/systemd-rust` 单元校验、真实 Unix DAC 权限验证 |
+| `linux-quality`（Ubuntu 24.04） | 全部 `pytest`、Ruff lint/format、`mypy`、`uv lock --check`、actionlint、`deploy/systemd` 单元校验、真实 Unix DAC 权限验证 |
 | `rust-quality`（Ubuntu 24.04 + Windows） | Rust fmt、clippy `-D warnings`、workspace 全部 unit/integration/contract 测试、Slint/OCR 边界检查、cargo-deny 许可/安全审计与 MSRV `1.89.0` 编译验证 |
 | `windows-quality`（windows-latest） | PowerShell 5.1/7 语法检查、Android 签名保管 ACL 检查与 Git for Windows Bash 的 Actions 分支回归 (`tests/test_actions_workflow.py`) |
 | `quality` | `always()` 汇总；要求 `changes` 成功，图片路径要求 `preview-quality` 成功，常规路径要求 `linux-quality`、`rust-quality`、`windows-quality` 全部成功 |

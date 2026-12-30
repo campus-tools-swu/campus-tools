@@ -38,7 +38,7 @@ mod linux {
     const INVALID: Failure = (2, "凭据输入无效，未保存。");
     const SAVE_ERROR: Failure = (1, "凭据保存失败。");
     const CONFIG_DIR: &str = "/etc/swu-checkin";
-    const TIMER: &str = "swu-checkin-rust-notify.timer";
+    const TIMER: &str = "swu-checkin-notify.timer";
 
     pub(super) fn run(sync_notify: bool) -> Result<&'static str, Failure> {
         let dir = Path::new(CONFIG_DIR);
@@ -282,7 +282,7 @@ mod tests {
                     [
                         if expected { "enable" } else { "disable" },
                         "--now",
-                        "swu-checkin-rust-notify.timer"
+                        "swu-checkin-notify.timer"
                     ]
                 );
                 true
@@ -303,7 +303,7 @@ mod tests {
         fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
         let uid = fs::metadata(&file).unwrap().uid();
         let disabled = |args: [&str; 3]| {
-            assert_eq!(args, ["disable", "--now", "swu-checkin-rust-notify.timer"]);
+            assert_eq!(args, ["disable", "--now", "swu-checkin-notify.timer"]);
             true
         };
         assert!(!sync(&file, uid, disabled).unwrap());
