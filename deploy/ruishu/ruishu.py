@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -36,6 +37,10 @@ SUCCESS = 1
 ALREADY_CHECKED_IN = 2
 LOGIN_FAILED = 3
 DATA_ERROR = 4
+
+# Upper bound for the whole do_tac loop so the v4 oneshot stays within the
+# systemd TimeoutStartSec even when every slider attempt fails.
+TAC_BUDGET = float(os.environ.get("SWUDK_TAC_BUDGET", "240"))
 
 CRED_PATH = "/etc/swu-checkin/credentials.env"
 TZ = ZoneInfo("Asia/Shanghai")
@@ -114,7 +119,11 @@ def find_hole(bg_src: str) -> tuple[float, float] | None:
 
 def do_tac(pg) -> bool:
     """Solve the TAC slider captcha. Returns True when the check passes."""
+    started = time.monotonic()
     for attempt in range(12):
+        if time.monotonic() - started >= TAC_BUDGET:
+            log(f"do_tac budget {TAC_BUDGET:.0f}s exhausted after {attempt} attempts")
+            break
         pg.evaluate("() => { try { openSliderImage_(); } catch (e) {} }")
         pg.wait_for_timeout(1600)
         d = pg.evaluate("""() => {
@@ -127,6 +136,8 @@ def do_tac(pg) -> bool:
             continue
         base = hole[0] * 0.5
         for D in range(int(base - 40), int(base + 40) + 1, 4):
+            if time.monotonic() - started >= TAC_BUDGET:
+                break
             if D < 20:
                 continue
             CHECK.clear()
@@ -157,12 +168,14 @@ def do_tac(pg) -> bool:
     return False
 
 
-def record_status(code: int, message: str) -> None:
+def record_status(code: int, message: str) -> bool:
     """Write the daily status record in the notifier-compatible format.
 
     Mirrors the Rust producer (swu-platform::storage): keeps up to 10 attempts
     of the day, publishes atomically via a ``.status.`` temp file (mode 0640),
     and always records a terminal status so the notifier never misses a run.
+
+    Returns True when the record was written, False otherwise.
     """
     try:
         now = datetime.now(TZ)
@@ -190,8 +203,22 @@ def record_status(code: int, message: str) -> None:
         os.chmod(tmp, 0o640)
         os.replace(tmp, path)
         log(f"status recorded: [{code}] {message}")
+        return True
     except Exception as e:
         log(f"status record err: {e}")
+        return False
+
+
+def finish(code: int, message: str, rc: int) -> int:
+    """Record the terminal status and return the process exit code.
+
+    Returns non-zero when the status write itself failed so systemd notices
+    instead of reporting success while today's record is stale.
+    """
+    if not record_status(code, message):
+        log(f"status write failed for [{code}] {message}")
+        return 1
+    return rc
 
 
 def main() -> int:
@@ -239,8 +266,7 @@ def main() -> int:
         if not do_tac(pg):
             log("!! TAC never passed")
             b.close()
-            record_status(LOGIN_FAILED, "登录失败")
-            return LOGIN_FAILED
+            return finish(LOGIN_FAILED, "登录失败", LOGIN_FAILED)
 
         # The page submits #loginForm itself on TAC success; give it a moment
         # and make sure the browser leaves the CAS login page before going on.
@@ -286,13 +312,11 @@ def main() -> int:
             data = json.loads(str(info))
         except Exception:
             b.close()
-            record_status(DATA_ERROR, "网络错误或数据异常")
-            return DATA_ERROR
+            return finish(DATA_ERROR, "网络错误或数据异常", DATA_ERROR)
         if data.get("code") != "0":
             log(f"getKqInfo code={data.get('code')} msg={data.get('msg')}")
             b.close()
-            record_status(DATA_ERROR, "网络错误或数据异常")
-            return DATA_ERROR
+            return finish(DATA_ERROR, "网络错误或数据异常", DATA_ERROR)
 
         dd_list = data.get("data", {}).get("DD_LIST", [])
         qd_info = data.get("data", {}).get("QD_INFO", {})
@@ -301,14 +325,12 @@ def main() -> int:
         if has_qd == "1":
             log(f"already signed in at {qd_info.get('DKSJ', '')}")
             b.close()
-            record_status(ALREADY_CHECKED_IN, "已签到")
-            return 0
+            return finish(ALREADY_CHECKED_IN, "已签到", 0)
 
         if not dd_list:
             log("no dorm info (DD_LIST empty)")
             b.close()
-            record_status(NO_TASK, "今日无签到记录")
-            return 1
+            return finish(NO_TASK, "今日无签到记录", 1)
 
         dd = dd_list[0]
         dddm = dd.get("DDDM", "")
@@ -345,21 +367,16 @@ def main() -> int:
                 msg = str(r.get("msg", ""))
                 log(f"server code={code} msg={msg}")
                 if "#E101080000000" in code or "已打卡" in msg:
-                    record_status(ALREADY_CHECKED_IN, "已签到")
-                    return 0
+                    return finish(ALREADY_CHECKED_IN, "已签到", 0)
                 elif r.get("code") == "0":
-                    record_status(SUCCESS, "签到成功")
-                    return 0
+                    return finish(SUCCESS, "签到成功", 0)
                 else:
-                    record_status(DATA_ERROR, msg or "未知")
-                    return 1
+                    return finish(DATA_ERROR, msg or "未知", 1)
             except Exception as e:
                 log(f"parse err: {e}")
-                record_status(DATA_ERROR, "响应解析失败")
-                return 1
+                return finish(DATA_ERROR, "响应解析失败", 1)
         else:
-            record_status(LOGIN_FAILED, str(res)[:80])
-            return 1
+            return finish(LOGIN_FAILED, str(res)[:80], 1)
 
 
 if __name__ == "__main__":

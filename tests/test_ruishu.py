@@ -111,6 +111,39 @@ def test_record_status_file_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert status.stat().st_mode & 0o777 == 0o640
 
 
+def test_record_status_returns_true_on_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_adapter()
+    status = tmp_path / "status.json"
+    monkeypatch.setenv("SWUDK_STATUS_FILE", str(status))
+    assert module.record_status(module.SUCCESS, "签到成功") is True
+
+
+def test_record_status_returns_false_when_write_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_adapter()
+    # os.replace onto an existing directory fails; record_status must not raise.
+    status_dir = tmp_path / "status.json"
+    status_dir.mkdir()
+    monkeypatch.setenv("SWUDK_STATUS_FILE", str(status_dir))
+    assert module.record_status(module.SUCCESS, "签到成功") is False
+
+
+def test_finish_returns_nonzero_when_status_write_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_adapter()
+    status_dir = tmp_path / "status.json"
+    status_dir.mkdir()
+    monkeypatch.setenv("SWUDK_STATUS_FILE", str(status_dir))
+    assert module.finish(module.SUCCESS, "签到成功", 0) == 1
+
+
+def test_finish_returns_rc_when_status_write_succeeds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _load_adapter()
+    status = tmp_path / "status.json"
+    monkeypatch.setenv("SWUDK_STATUS_FILE", str(status))
+    assert module.finish(module.ALREADY_CHECKED_IN, "已签到", 0) == 0
+    payload = json.loads(status.read_text(encoding="utf-8"))
+    assert payload["attempts"][0]["code"] == module.ALREADY_CHECKED_IN
+
+
 def test_find_hole_locates_synthetic_square() -> None:
     cv2 = pytest.importorskip("cv2")
     np = pytest.importorskip("numpy")
