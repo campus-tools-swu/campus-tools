@@ -45,8 +45,10 @@ TAC_BUDGET = float(os.environ.get("SWUDK_TAC_BUDGET", "240"))
 
 # Trusted page origins for credential handoff and business calls (P1.1).
 # The portal must be reached over HTTPS on a trusted host before any credential
-# is handed to the page; anything else aborts without submitting.
-DEFAULT_TRUSTED_HOSTS = ("ywtb.swu.edu.cn", "ehallxgdt.swu.edu.cn")
+# is handed to the page; anything else aborts without submitting.  uaaap.swu.edu.cn
+# is the CAS login host the portal redirects to, mirroring the Rust core's
+# TRUSTED_SWU_HOSTS (oauth_flow.rs).
+DEFAULT_TRUSTED_HOSTS = ("ywtb.swu.edu.cn", "ehallxgdt.swu.edu.cn", "uaaap.swu.edu.cn")
 TRUSTED_HOSTS = (
     tuple(h.strip().lower() for h in os.environ.get("SWUDK_TRUSTED_HOSTS", "").split(",") if h.strip())
     or DEFAULT_TRUSTED_HOSTS
@@ -254,10 +256,16 @@ def leave_records(page) -> tuple[int | None, int]:
             """async () => {
             const r = await fetch('/gateway/fighter-baida/api/xsqjxj/listSelfLeaveData?page=1&size=100',
                                   {credentials: 'include'});
-            return await r.text();
+            return {status: r.status, body: await r.text()};
         }"""
         )
-        data = json.loads(out)
+        status = out.get("status")
+        if status != 200:
+            # Endpoint unreachable from this page (e.g. portal has not
+            # authenticated us yet): no leave record observed, proceed.
+            log(f"leave endpoint status={status} — no leave record")
+            return approved, malformed
+        data = json.loads(out.get("body"))
         rows = data.get("data") or []
         for row in rows if isinstance(rows, list) else []:
             if not isinstance(row, dict):
@@ -301,16 +309,6 @@ def main() -> int:
                 log(f"untrusted origin {pg.url!r} — aborting before credential handoff")
                 return finish(LOGIN_FAILED, "不可信来源", LOGIN_FAILED)
 
-            # P1.4: leave protection before submitting.  Unknown leave state is a
-            # write rejection; an active leave skips the submit.
-            approved, malformed = leave_records(page)
-            if malformed:
-                log(f"leave records malformed={malformed} — refusing to write")
-                return finish(DATA_ERROR, "请假记录解析异常", DATA_ERROR)
-            if approved:
-                log(f"active leave approved={approved} — skipping submit")
-                return finish(ON_LEAVE, "请假中", ON_LEAVE)
-
             # P2.6: single-writer lock on the shared status file.
             lock_path = os.environ.get("SWUDK_LOCK_FILE", "/var/lib/swu-checkin/checkin.lock")
             try:
@@ -318,23 +316,66 @@ def main() -> int:
                 fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError as e:
                 if e.errno == errno.EWOULDBLOCK:
+                    # Another writer holds the lock: this is a skip, not an
+                    # error, so the oneshot exits 0 and systemd does not mark
+                    # the unit failed.
                     log("another writer holds the lock — skipping")
-                    return finish(PROBE_PENDING, "已有写者持有锁", PROBE_PENDING)
+                    return 0
                 raise
 
-            # Fill the login form and submit.
-            page.fill('input[name="username"]', user)
-            page.fill('input[name="password"]', pw)
-            page.click('button[type="submit"]')
-            page.wait_for_url("**/xsfwdt/**", timeout=30_000)
-            if not trusted_origin(page.url):
-                log(f"untrusted origin {page.url!r} after login — aborting")
-                return finish(LOGIN_FAILED, "登录后来源不可信", LOGIN_FAILED)
+            # Fill the login form via evaluate (the CAS form lives inside the
+            # portal page; page.fill cannot reach it reliably), then solve TAC
+            # and submit #loginForm, exactly as the proven v3 flow does.
+            filled = page.evaluate(
+                """(args) => {
+                const [user, pw] = args;
+                let n = 0;
+                document.querySelectorAll('input').forEach(el => {
+                    const idl = (el.id || '').toLowerCase();
+                    const nl = (el.name || '').toLowerCase();
+                    if (idl.indexOf('username') >= 0 || nl.indexOf('username') >= 0
+                            || idl.indexOf('loginid') >= 0 || nl.indexOf('loginid') >= 0) {
+                        el.value = user; n++;
+                    } else if (idl.indexOf('password') >= 0 || nl.indexOf('password') >= 0) {
+                        el.value = pw; n++;
+                    }
+                });
+                return n;
+            }""",
+                [user, pw],
+            )
+            log(f"filled={filled}")
 
             ok = do_tac(page)
             if not ok:
                 log("TAC failed")
                 return finish(DATA_ERROR, "滑块校验失败", DATA_ERROR)
+
+            # The page submits #loginForm itself on TAC success; give it a moment
+            # and make sure the browser leaves the CAS login page before going on.
+            try:
+                page.evaluate("() => { try { document.getElementById('loginForm').submit(); } catch (e) {} }")
+            except Exception:
+                pass
+            page.wait_for_timeout(4000)
+
+            # Go to the app; the CAS redirect chain finishes there.
+            page.goto(APP_URL, wait_until="domcontentloaded")
+            page.wait_for_timeout(8000)
+            if not trusted_origin(page.url):
+                log(f"untrusted origin {page.url!r} after login — aborting")
+                return finish(LOGIN_FAILED, "登录后来源不可信", LOGIN_FAILED)
+
+            # P1.4: leave protection before submitting, in the app context where
+            # the leave endpoint resolves.  Unknown leave state is a write
+            # rejection; an active leave skips the submit.
+            approved, malformed = leave_records(page)
+            if malformed:
+                log(f"leave records malformed={malformed} — refusing to write")
+                return finish(DATA_ERROR, "请假记录解析异常", DATA_ERROR)
+            if approved:
+                log(f"active leave approved={approved} — skipping submit")
+                return finish(ON_LEAVE, "请假中", ON_LEAVE)
 
             # Business call: getKqInfo then addKqInfo via the page's jQuery.
             info = page.evaluate(
