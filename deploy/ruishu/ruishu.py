@@ -158,16 +158,30 @@ def do_tac(pg) -> bool:
 
 
 def record_status(code: int, message: str) -> None:
-    """Write the daily status record in the notifier-compatible format."""
+    """Write the daily status record in the notifier-compatible format.
+
+    Mirrors the Rust producer (swu-platform::storage): keeps up to 10 attempts
+    of the day, publishes atomically via a ``.status.`` temp file (mode 0640),
+    and always records a terminal status so the notifier never misses a run.
+    """
     try:
         now = datetime.now(TZ)
         today = now.date().isoformat()
+        path = os.environ.get("SWUDK_STATUS_FILE", "/var/lib/swu-checkin/status.json")
+        attempts: list = []
+        try:
+            with open(path, encoding="utf-8") as f:
+                old = json.load(f)
+            if isinstance(old, dict) and old.get("date") == today and isinstance(old.get("attempts"), list):
+                attempts = old["attempts"][-10:]
+        except Exception:
+            pass
+        attempts.append({"at": now.isoformat(timespec="seconds"), "code": code, "message": message})
         payload = {
             "date": today,
-            "attempts": [{"at": now.isoformat(timespec="seconds"), "code": code, "message": message}],
-            "successful": code in (SUCCESS, ALREADY_CHECKED_IN),
+            "attempts": attempts[-10:],
+            "successful": any(a["code"] in (SUCCESS, ALREADY_CHECKED_IN) for a in attempts[-10:]),
         }
-        path = os.environ.get("SWUDK_STATUS_FILE", "/var/lib/swu-checkin/status.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".status.", dir=os.path.dirname(path))
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -225,6 +239,7 @@ def main() -> int:
         if not do_tac(pg):
             log("!! TAC never passed")
             b.close()
+            record_status(LOGIN_FAILED, "登录失败")
             return LOGIN_FAILED
 
         # The page submits #loginForm itself on TAC success; give it a moment
@@ -271,10 +286,12 @@ def main() -> int:
             data = json.loads(str(info))
         except Exception:
             b.close()
+            record_status(DATA_ERROR, "网络错误或数据异常")
             return DATA_ERROR
         if data.get("code") != "0":
             log(f"getKqInfo code={data.get('code')} msg={data.get('msg')}")
             b.close()
+            record_status(DATA_ERROR, "网络错误或数据异常")
             return DATA_ERROR
 
         dd_list = data.get("data", {}).get("DD_LIST", [])

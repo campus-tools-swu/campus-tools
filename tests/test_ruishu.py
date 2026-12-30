@@ -67,6 +67,41 @@ def test_record_status_payload(
     assert payload["attempts"][0]["message"] == message
 
 
+def test_record_status_keeps_same_day_attempts_and_caps_at_ten(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_adapter()
+    status = tmp_path / "status.json"
+    monkeypatch.setenv("SWUDK_STATUS_FILE", str(status))
+    for i in range(12):
+        module.record_status(module.SUCCESS if i % 2 == 0 else module.LOGIN_FAILED, f"m{i}")
+    payload = json.loads(status.read_text(encoding="utf-8"))
+    assert len(payload["attempts"]) == 10
+    assert payload["attempts"][-1]["message"] == "m11"
+    assert payload["successful"] is True
+
+
+def test_record_status_resets_attempts_when_day_changes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_adapter()
+    status = tmp_path / "status.json"
+    monkeypatch.setenv("SWUDK_STATUS_FILE", str(status))
+    old = {
+        "date": "2000-01-01",
+        "attempts": [{"at": "2000-01-01T00:00:00+08:00", "code": 1, "message": "签到成功"}],
+        "successful": True,
+    }
+    status.write_text(json.dumps(old), encoding="utf-8")
+    module.record_status(module.LOGIN_FAILED, "登录失败")
+    payload = json.loads(status.read_text(encoding="utf-8"))
+    assert len(payload["attempts"]) == 1
+    assert payload["attempts"][0]["code"] == 3
+    assert payload["successful"] is False
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits")
 def test_record_status_file_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     module = _load_adapter()
