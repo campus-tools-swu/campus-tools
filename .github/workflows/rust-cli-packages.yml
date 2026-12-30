@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - scripts/release/package_rust_cli.py
-      - deploy/systemd-rust/**
+      - deploy/systemd/**
       - .github/workflows/rust-cli-packages.yml
 permissions:
   contents: read

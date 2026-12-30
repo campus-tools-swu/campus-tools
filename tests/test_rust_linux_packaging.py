@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SYSTEMD_RUST_UNIT = ROOT / "deploy/systemd-rust/swu-checkin.service"
+SYSTEMD_RUST_UNIT = ROOT / "deploy/systemd/swu-checkin.service"
 BUILD_SCRIPT = ROOT / "scripts/linux/build-rust.sh"
 RUST_CLI_WORKFLOW = ROOT / ".github/workflows/rust-cli.yml"
 CHECKIN_RUST_WORKFLOW = ROOT / ".github/workflows/checkin.yml"

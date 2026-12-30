@@ -4,9 +4,9 @@
 
 ## 1. 版本与分发边界
 
-当前源码面向 [`v3.1.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v3.1.1)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **3.1.1**（`channel = "stable"`），Android 客户端为 **2.0.3 / versionCode=14**（UniFFI 原生绑定）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具。见 [v3.1.1 发布说明](releases/v3.1.1.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
+当前源码面向 [`v4.0.0`](https://github.com/matchallcode/swu-checkin/releases/tag/v4.0.0)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **4.0.0**（`channel = "stable"`），Android 客户端为 **2.0.3 / versionCode=14**（UniFFI 原生绑定）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具。见 [v4.0.0 发布说明](releases/v4.0.0.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
 
-- `Cargo.toml`、`Cargo.lock`、`pyproject.toml` 与 `uv.lock` 的项目版本同步为 **3.1.1**；Android 独立版本为 **2.0.3 / versionCode=14**。
+- `Cargo.toml`、`Cargo.lock`、`pyproject.toml` 与 `uv.lock` 的项目版本同步为 **4.0.0**；Android 独立版本为 **2.0.3 / versionCode=14**。
 - Windows 安装器 Publisher、EXE 公司信息与 Slint 窗口，Android 使用说明/清单，以及 macOS 应用信息均显示 **MatchAll**。
 - 原始 LICENSE、第三方许可（含 Slint `LicenseRef-Slint-Royalty-free-2.0`、`ddddocr 1.6.1` MIT、ONNX Runtime `1.23.2`）、仓库地址、应用 ID 和 Android 持久签名不因架构切换而重写。
 - Windows 仍未获得 Authenticode 签名，macOS 15 仍为 ad-hoc 签名且未公证（继续标为 preview）；支持边界按平台指南说明。
@@ -17,7 +17,7 @@ GitHub Release 资产、临时 Actions artifact 和源码 checkout 是不同交�
 
 | 目录/模块 | 主要职责 |
 | --- | --- |
-| [`Cargo.toml`](../Cargo.toml)、[`deny.toml`](../deny.toml) | Rust 2024 工作区总控（`version = "3.1.1"`、`MSRV 1.89`）与许可证/依赖安全审计 |
+| [`Cargo.toml`](../Cargo.toml)、[`deny.toml`](../deny.toml) | Rust 2024 工作区总控（`version = "4.0.0"`、`MSRV 1.89`）与许可证/依赖安全审计 |
 | [`crates/swu-core`](../crates/swu-core/) | Rust 纯业务核心：状态机、schema v1、`scraper` CAS/OAuth 解析、UTF-16 魔改 DES、坐标日志、有限提交回查 |
 | [`crates/swu-platform`](../crates/swu-platform/) | 跨平台系统适配：`flock`/`LockFileEx` 运行锁、Windows DPAPI、macOS Keychain、Linux 权限与状态持久化 |
 | [`crates/swu-ocr`](../crates/swu-ocr/) | 本地 OCR：`ort` 动态加载、`common_old.onnx` + `charset.json` 完整性校验（与 `ddddocr 1.6.1` 同源） |
@@ -25,7 +25,8 @@ GitHub Release 资产、临时 Actions artifact 和源码 checkout 是不同交�
 | [`crates/swu-cli`](../crates/swu-cli/) | 原生 CLI：`setup` / `doctor` / `probe` / `run` / `status` / `notify` / `admin set-credentials`（含 `no-ocr` 变体） |
 | [`crates/swu-desktop`](../crates/swu-desktop/) | Windows & macOS 桌面应用：Slint `1.16.1` UI、后台状态控制器、`AboutSlint` 署名弹窗 |
 | [`crates/swu-android-ffi`](../crates/swu-android-ffi/) | Android UniFFI 原生绑定：双 ABI `libswu_android_ffi.so`（16 KB 页对齐），取代 Chaquopy/CPython |
-| [`deploy/`](../deploy/) | Linux systemd units（`deploy/systemd/` 与 `deploy/systemd-rust/`）、凭据录入器与 Unix 权限校验 |
+| [`deploy/`](../deploy/) | Linux systemd units（`deploy/systemd/`）、凭据录入器与 Unix 权限校验 |
+| [`deploy/ruishu/`](../deploy/ruishu/) | v4 瑞数 WAF 适配 `ruishu.py`：无头 Chromium 过 TAC 滑块、EMAP 业务请求经页面 jQuery、状态写 `/var/lib/swu-checkin/status.json` |
 | [`scripts/rust/`](../scripts/rust/)、[`packaging/rust/`](../packaging/rust/) | ONNX Runtime / ddddocr SHA-256 锁定清单、Linux/Cross 构建与 GLIBC/许可核对 |
 | [`scripts/windows/`](../scripts/windows/)、[`packaging/windows/`](../packaging/windows/) | `build-rust.ps1`、Inno Setup `swu-checkin-rust.iss` 与原地升级验证 (`verify-rust-upgrade.ps1`) |
 | [`scripts/macos/`](../scripts/macos/) | `build-rust.sh` 原生 `.app` + CLI 打包与 OCR/许可清单组装 |
@@ -105,7 +106,7 @@ cargo test --locked -p swu-platform
 如需在本地离线沙箱校验 Rust Windows 安装包/便携版及从旧 `v2.4.1` 数据目录迁移流程，可运行：
 
 ```powershell
-.\scripts\windows\verify-rust-upgrade.ps1 -PortableZip <PortableZip路径> -ExpectedVersion 3.1.1
+.\scripts\windows\verify-rust-upgrade.ps1 -PortableZip <PortableZip路径> -ExpectedVersion 4.0.0
 ```
 
 该脚本及 `swu-desktop` / `swu-platform` 测试均在隔离临时目录使用合成数据验证 DPAPI、0 字节 `LockFileEx` 锁、`--self-test` 与 OCR 资源，不会接入真实学校账号或生产用户配置。Linux mock 通过不能替代 Windows DPAPI、跨进程锁或 COM 任务计划程序集成验证。
@@ -115,7 +116,7 @@ cargo test --locked -p swu-platform
 Linux CI 还执行以下检查：
 
 - actionlint `v1.7.7` 校验所有 `.github/workflows/*.yml`
-- `systemd-analyze verify` 校验 `deploy/systemd/*.service`/`*.timer` 与 `deploy/systemd-rust/*.service`/`*.timer`，需要预先存在专用用户、占位可执行文件和环境文件，完整准备步骤见 [`ci.yml`](../.github/workflows/ci.yml)
+- `systemd-analyze verify` 校验 `deploy/systemd/*.service`/`*.timer`，需要预先存在专用用户、占位可执行文件和环境文件，完整准备步骤见 [`ci.yml`](../.github/workflows/ci.yml)
 - `deploy/verify-state-permissions.sh` 需要 root、运行中的 systemd 和 `swu-checkin` 用户；它在临时目录验证状态 `0640`、同组读取/写通知标记、无关用户读取被拒绝
 - Rust 依赖安全与许可证审计通过 `cargo deny --frozen check` 完成
 
@@ -133,7 +134,7 @@ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
 | --- | --- |
 | `changes` | 验证事件、ImgBot 身份与实际 Git 文件差异，输出 `preview_only` |
 | `preview-quality`（仅图片路径） | 预览验证器的接受/拒绝用例，以及实际像素和颜色配置无损检查 |
-| `linux-quality`（Ubuntu 24.04） | 全部 `pytest`、Ruff lint/format、`mypy`、`uv lock --check`、actionlint、`deploy/systemd` 与 `deploy/systemd-rust` 单元校验、真实 Unix DAC 权限验证 |
+| `linux-quality`（Ubuntu 24.04） | 全部 `pytest`、Ruff lint/format、`mypy`、`uv lock --check`、actionlint、`deploy/systemd` 单元校验、真实 Unix DAC 权限验证 |
 | `rust-quality`（Ubuntu 24.04 + Windows） | Rust fmt、clippy `-D warnings`、workspace 全部 unit/integration/contract 测试、Slint/OCR 边界检查、cargo-deny 许可/安全审计与 MSRV `1.89.0` 编译验证 |
 | `windows-quality`（windows-latest） | PowerShell 5.1/7 语法检查、Android 签名保管 ACL 检查与 Git for Windows Bash 的 Actions 分支回归 (`tests/test_actions_workflow.py`) |
 | `quality` | `always()` 汇总；要求 `changes` 成功，图片路径要求 `preview-quality` 成功，常规路径要求 `linux-quality`、`rust-quality`、`windows-quality` 全部成功 |
@@ -180,4 +181,4 @@ PR 描述应区分“已通过”“平台跳过”“因环境无法运行”�
 
 ## 9. macOS Rust 桌面预览验证
 
-[macOS 指南](macos-desktop.md) 说明原生 arm64/x86_64 Slint `1.16.1` CI、Keychain 合成测试、`--self-test` / OCR 检查与未公证预览限制。[`macos-desktop-rust.yml`](../.github/workflows/macos-desktop-rust.yml) 分别在 `macos-15` (`arm64`) 与 `macos-15-intel` (`x86_64`) 运行 `scripts/macos/build-rust.sh`，产出带独立 `SHA256SUMS.txt` 与许可清单的 `SWUCheckin-3.1.1-macos15-<arch>-preview.zip` 及同架构独立 Rust CLI，保留 ad-hoc 签名并注明 `"notarized": false`。
+[macOS 指南](macos-desktop.md) 说明原生 arm64/x86_64 Slint `1.16.1` CI、Keychain 合成测试、`--self-test` / OCR 检查与未公证预览限制。[`macos-desktop-rust.yml`](../.github/workflows/macos-desktop-rust.yml) 分别在 `macos-15` (`arm64`) 与 `macos-15-intel` (`x86_64`) 运行 `scripts/macos/build-rust.sh`，产出带独立 `SHA256SUMS.txt` 与许可清单的 `SWUCheckin-4.0.0-macos15-<arch>-preview.zip` 及同架构独立 Rust CLI，保留 ad-hoc 签名并注明 `"notarized": false`。

@@ -61,7 +61,7 @@ def _expected_project_version() -> str:
     cargo_manifest = ROOT / "Cargo.toml"
     if cargo_manifest.is_file():
         return tomllib.loads(cargo_manifest.read_text(encoding="utf-8"))["workspace"]["package"]["version"]
-    return "3.1.1"
+    return "4.0.0"
 
 
 def _reject_synthetic_symbols(data: bytes) -> None:

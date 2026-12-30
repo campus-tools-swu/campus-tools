@@ -28,9 +28,9 @@ def test_archives_are_reproducible_and_preserve_notify_alias(tmp_path):
 
 
 def test_preview_units_are_read_only_and_keep_existing_defaults():
-    units = ROOT / "deploy/systemd-rust"
+    units = ROOT / "deploy/systemd"
     for name in ("probe", "notify"):
-        unit = (units / f"swu-checkin-rust-{name}.service").read_text(encoding="utf-8")
+        unit = (units / f"swu-checkin-{name}.service").read_text(encoding="utf-8")
         for directive in (
             "NoNewPrivileges=true",
             "ProtectSystem=strict",
@@ -41,5 +41,5 @@ def test_preview_units_are_read_only_and_keep_existing_defaults():
             assert directive in unit
         assert "/opt/swu-checkin-rust/bin/" in unit
         assert ".venv" not in unit
-    assert "SWUDK_PROBE_ONLY=1" in (units / "swu-checkin-rust-probe.service").read_text()
-    assert "DynamicUser=yes" in (units / "swu-checkin-rust-notify.service").read_text()
+    assert "SWUDK_PROBE_ONLY=1" in (units / "swu-checkin-probe.service").read_text()
+    assert "DynamicUser=yes" in (units / "swu-checkin-notify.service").read_text()

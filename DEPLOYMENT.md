@@ -1,4 +1,4 @@
-# Linux systemd 部署（`v3.1.1` Rust 原生版）
+# Linux systemd 部署（`v4.0.0` Rust 原生版 + v4 瑞数 WAF 适配）
 
 macOS 手动桌面预览请参见 [macOS 指南](docs/macos-desktop.md)，Android 手动客户端请参见 [Android 指南](docs/android-client.md)；这些前端不使用本文的 systemd timer。  
 如果你想直接交给 AI Agent 完成部署、升级与探活，可直接参考 **[AI Agent 辅助部署指南](docs/agent-deployment.md)**。
@@ -48,10 +48,10 @@ sudo install -d -m 0700 -o root -g root /etc/swu-checkin
 
 ## 2. 下载、校验并安装 Rust 原生发行包
 
-从 [Releases](https://github.com/matchallcode/swu-checkin/releases) 确认最新稳定 tag（如 `v3.1.1`），在服务器执行：
+从 [Releases](https://github.com/matchallcode/swu-checkin/releases) 确认最新稳定 tag（如 `v4.0.0`），在服务器执行：
 
 ```bash
-release_tag="v3.1.1"
+release_tag="v4.0.0"
 arch="$(uname -m)"      # x86_64 或 aarch64
 variant="with-ocr"      # 或 no-ocr
 base_url="https://github.com/matchallcode/swu-checkin/releases/download/${release_tag}"
@@ -92,13 +92,13 @@ sudo -u swu-checkin /opt/swu-checkin-rust/bin/swu-checkin --help
 
 ## 3. 安装 units 与凭据录入工具
 
-解包后的发行包自带配套的 `deploy/systemd/` units（对应仓库 `deploy/systemd-rust/`）：
+解包后的发行包自带配套的 `deploy/systemd/` units（与仓库 `deploy/systemd/` 同名同内容；`deploy/systemd-rust/` 已并入，不再单独存在）：
 
 ```bash
 sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin.service /etc/systemd/system/swu-checkin.service
-sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin-rust-probe.service /etc/systemd/system/swu-checkin-probe.service
-sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin-rust-notify.service /etc/systemd/system/swu-checkin-notify.service
-sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin-rust-notify.timer /etc/systemd/system/swu-checkin-notify.timer
+sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin-probe.service /etc/systemd/system/swu-checkin-probe.service
+sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin-notify.service /etc/systemd/system/swu-checkin-notify.service
+sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin-notify.timer /etc/systemd/system/swu-checkin-notify.timer
 ```
 
 若为全新部署（尚未有 `swu-checkin.timer`），写入触发 timer（每日 21:10 / 21:29 / 21:45）：
@@ -183,7 +183,7 @@ sudo swu-checkin-set-credentials --sync-notify
 | `SWUDK_NOTIFY_SEND_TIMEOUT` | 发送子进程总超时，默认 120 秒（允许 `30–180` 秒） |
 
 > [!NOTE]
-> **既有 OpenClaw 通知主机的无缝迁移说明**：如果当前服务器原本使用 Python 版 + `User=root` + OpenClaw（`notify.env` 中只有 `SWUDK_NOTIFY_TARGET` 而没有 `SWUDK_TELEGRAM_BOT_TOKEN`），升级主签到服务至 Rust `v3.1.1` 时**可以继续保留原有的 `swu-checkin-notify.service` 及 drop-in 不动**——Rust 与 Python 的 `/var/lib/swu-checkin/status.json` 格式（`0640`）完全双向兼容；如果打算改用原生 Bot API 直连通知，补充 `SWUDK_TELEGRAM_BOT_TOKEN` 后再安装 `swu-checkin-rust-notify.service` 并运行 `sudo swu-checkin-set-credentials --sync-notify`。
+> **既有 OpenClaw 通知主机的无缝迁移说明**：如果当前服务器原本使用 Python 版 + `User=root` + OpenClaw（`notify.env` 中只有 `SWUDK_NOTIFY_TARGET` 而没有 `SWUDK_TELEGRAM_BOT_TOKEN`），升级主签到服务至 Rust `v4.0.0` 时**可以继续保留原有的 `swu-checkin-notify.service` 及 drop-in 不动**——Rust 与 Python 的 `/var/lib/swu-checkin/status.json` 格式（`0640`）完全双向兼容；如果打算改用原生 Bot API 直连通知，补充 `SWUDK_TELEGRAM_BOT_TOKEN` 后再安装 `swu-checkin-notify.service` 并运行 `sudo swu-checkin-set-credentials --sync-notify`。
 
 ---
 
@@ -205,14 +205,14 @@ sudo journalctl -u swu-checkin-notify.service -n 50 --no-pager
 
 ## 升级与回滚
 
-### 从旧 Python `v2.4.1` 升级到 Rust `v3.1.1`（可保留回滚路径）
+### 从旧 Python `v2.4.1` 升级到 Rust `v4.0.0`（可保留回滚路径）
 
 1. 记录旧目标并确认无任务正在运行：
    ```bash
    readlink -f /opt/swu-checkin
    systemctl is-active swu-checkin.service swu-checkin-probe.service swu-checkin-notify.service || true
    ```
-2. 按上文第 2 步下载并验证 `v3.1.1` 到 `/opt/swu-checkin-releases/v3.1.1` 并原子更新 `/opt/swu-checkin-rust`（保留原 `/opt/swu-checkin -> .../v2.4.1` 目录）。
+2. 按上文第 2 步下载并验证 `v4.0.0` 到 `/opt/swu-checkin-releases/v4.0.0` 并原子更新 `/opt/swu-checkin-rust`（保留原 `/opt/swu-checkin -> .../v2.4.1` 目录）。
 3. 备份原 unit 到 `/etc/swu-checkin/*.bak-v2.4.1` 后，切换 `swu-checkin.service` 与 `swu-checkin-probe.service` 至 Rust 路径（如仍沿用 OpenClaw，保留原 `swu-checkin-notify.service` 不变）。
 4. `sudo systemctl daemon-reload` → `systemd-analyze verify` → `sudo systemctl start swu-checkin-probe.service` 验证通过。
 
@@ -230,6 +230,58 @@ sudo swu-checkin-set-credentials --sync-notify
 ```
 
 （同日切换通知器时保留 `/var/lib/swu-checkin-notify` 与 `/var/lib/swu-checkin` 中的 `notified-*` / `notify-attempt-*` 防重标记，必要时次日再恢复通知 timer。）
+
+### v4 瑞数 WAF 适配（统一主线）
+
+学校门户升级为瑞数 WAF 后，纯 `requests` 客户端可能被拦截；v4 适配器改用本机 Chromium 在无头模式完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出（自动带瑞数签名）。v4 即统一主线：`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式签到入口，状态仍写同一 `/var/lib/swu-checkin/status.json`（`0640`），通知器无需改动。
+
+验收与安全契约（v4 适配器内置）：
+
+- **可信来源**：凭据交付前校验页面为 `https://` 且 host 属于 `SWUDK_TRUSTED_HOSTS`（默认 `ywtb.swu.edu.cn`、`ehallxgdt.swu.edu.cn`），非可信来源直接中止；
+- **沙箱**：Chromium 保留默认沙箱（不再 `--no-sandbox`），环境不支持沙箱时停止并报告；
+- **请假保护**：提交前读取请假记录，未知（malformed）→ `DATA_ERROR` 拒写，已同意请假 → `OnLeave`（5）不提交；
+- **单写者**：状态写入前对 `checkin.lock` 取 `flock`，已有写者时记 `ProbePending`（6）退出，不与旧版并发写同一文件；
+- **白名单日志**：日志只输出阶段、非敏感状态与耗时，不打印账号、密码、token、坐标或原始业务 body。
+
+验收分级（静态验收与实际系统操作分开）：静态验收（`ruff`、`pytest`、`systemd-analyze verify`、离线合成数据回放）不需要访问学校接口，可在本地完成；对真实系统的操作——`systemctl start swu-checkin-v4.service` 会经 `addKqInfo.do` **真实提交一次签到**——须先取得校方允许并由本人确认，未确认前只做只读检查（`systemctl status`、`journalctl`、`list-timers`）。
+
+目录与权限（P2.8，可复现部署清单）：
+
+| 路径 | 属主 / 权限 | 内容 |
+| --- | --- | --- |
+| `/opt/swu-checkin-v4/` | `root:root` `0755` | v4 venv 根目录 |
+| `/opt/swu-checkin-v4/venv/` | `root:root` `0755` | Python 3.13 venv（`bin/python`、`bin/pip`） |
+| `/opt/swu-checkin-rust-v4/ruishu.py` | `root:root` `0755` | v4 适配器（unit `WorkingDirectory`） |
+| `/opt/swu-checkin-v4/ms-playwright/` | `root:root` `0755` | Playwright Chromium，unit 设 `PLAYWRIGHT_BROWSERS_PATH` |
+| `/etc/swu-checkin/credentials.env` | `root:root` `0600` | `SWUDK_USERNAME` / `SWUDK_PASSWORD` |
+| `/var/lib/swu-checkin/` | `swu-checkin:swu-checkin` `0700` | `status.json`（`0640`）、`checkin.lock`、`notified-*` |
+| `/etc/systemd/system/swu-checkin-v4.{service,timer}` | `root:root` `0644` | unit 文件 |
+
+依赖锁定（venv freeze，2026-12-30 实测）：`playwright==1.66.1`、`opencv-python-headless==5.1.0.95`、`numpy==2.5.5`、`ddddocr==1.6.1`、`onnxruntime==1.32.0`。复现时以 `requirements-v4.txt` 锁定版本安装，避免 pip 浮动到不兼容版本：
+
+```bash
+# 1. 准备 venv（python >= 3.13），依赖版本按 venv freeze 锁定
+sudo install -d -m 0755 /opt/swu-checkin-v4
+python3.13 -m venv /opt/swu-checkin-v4/venv
+/opt/swu-checkin-v4/venv/bin/pip install -r requirements-v4.txt
+
+# 2. 放置适配器与浏览器
+sudo install -m 0755 deploy/ruishu/ruishu.py /opt/swu-checkin-rust-v4/ruishu.py
+PLAYWRIGHT_BROWSERS_PATH=/opt/swu-checkin-v4/ms-playwright \
+  /opt/swu-checkin-v4/venv/bin/python -m playwright install chromium
+
+# 3. 安装 unit 并静态验证（systemd-analyze verify 不调用业务接口）
+sudo install -m 0644 deploy/systemd/swu-checkin-v4.service /etc/systemd/system/swu-checkin-v4.service
+sudo install -m 0644 deploy/systemd/swu-checkin-v4.timer /etc/systemd/system/swu-checkin-v4.timer
+sudo systemctl daemon-reload
+systemd-analyze verify swu-checkin-v4.service swu-checkin-v4.timer
+
+# 4. 首次真实运行（须校方允许 + 本人确认：start 即经 addKqInfo.do 真实提交）
+sudo systemctl start swu-checkin-v4.service
+sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
+```
+
+v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；切换到 v4 后停用旧 `swu-checkin.timer` 即可，回滚时反向操作（恢复 `/etc/swu-checkin/*.bak-*` unit 并重新 enable 旧 timer）。`TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮拖拽的最坏耗时；适配器另有 `SWUDK_TAC_BUDGET`（默认 240 秒）总预算，`do_tac` 耗尽即记 `3` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 
 ---
 

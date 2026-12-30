@@ -1,10 +1,10 @@
-# SWU 查寝打卡（MatchAll 独立维护版 · `v3.1.1` Rust 原生版）
+# SWU 查寝打卡（MatchAll 独立维护版 · `v4.0.0` Rust 原生版）
 
 [![CI](https://github.com/matchallcode/swu-checkin/actions/workflows/ci.yml/badge.svg)](https://github.com/matchallcode/swu-checkin/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/matchallcode/swu-checkin)](https://github.com/matchallcode/swu-checkin/releases/latest)
 [![License](https://img.shields.io/github/license/matchallcode/swu-checkin)](LICENSE)
 
-西南大学钉钉查寝工具，现已正式切换为 **Rust 原生跨平台工作区（`v3.1.1`，Android `2.0.3`）**：涵盖独立 Linux/macOS/Windows CLI 与通知器、Slint 原生 Windows 桌面版 / macOS 桌面预览版、UniFFI 原生 Android 手动客户端、Linux systemd timer 与 GitHub Actions 自动调度。全端共用严格 `Fail-Closed` 的认证与签到业务核心，安装包体积相比原 Python 基线缩减 **80%–88%**。
+西南大学钉钉查寝工具，现已正式切换为 **Rust 原生跨平台工作区（`v4.0.0`，Android `2.0.3`）**：涵盖独立 Linux/macOS/Windows CLI 与通知器、Slint 原生 Windows 桌面版 / macOS 桌面预览版、UniFFI 原生 Android 手动客户端、Linux systemd timer 与 GitHub Actions 自动调度。全端共用严格 `Fail-Closed` 的认证与签到业务核心，安装包体积相比原 Python 基线缩减 **80%–88%**。
 
 > [!IMPORTANT]
 > 这是由 [MatchAll](https://github.com/matchallcode) 独立维护的非官方社区项目，源自 [Sorynthia/swu-checkin](https://github.com/Sorynthia/swu-checkin)。MatchAll 自有源码、原创应用标志和界面线条图标采用非商业许可（根 [`LICENSE`](LICENSE)），桌面端 UI（仅 `crates/swu-desktop`）采用 `Slint Royalty-free 2.0`，上游与三方依赖保留各自开源许可。路线、发布和支持均由当前仓库独立负责；它不代表西南大学、钉钉或原上游作者。
@@ -25,6 +25,7 @@
 - **懒加载 OCR 与运行期供应链防篡改**：桌面端与 `with-ocr` CLI 内置 `ddddocr 1.6.1` 同源模型与 `ONNX Runtime 1.23.2`（`OnceLock` 按需懒加载，`status`、`notify` 或已持有有效缓存 token 时完全不加载 ORT），打开模型前强制执行防符号链接句柄检查与 `SHA-256` 校验。
 - **原生桌面与无黑框定时调度**：Windows / macOS 采用 Slint `1.16.1` 中文原生窗口；Windows 通过原生 COM `ITaskService` 探测计划任务并在入口短路 `--scheduled`，彻底消除定时触发控制台黑框，并与 `v2.4.1` 共用安装 ID 和 `%LOCALAPPDATA%\SWUCheckin` 凭据目录。
 - **内置无浏览器应急授权（CLI / 桌面端）**：CLI 新增 `qr-login`（纯终端 UTF-8 二维码扫码，单次上限 120 秒）与 `import-cookie`（适配 Safari 与短信/邮箱验证码登录，仅内存提取白名单 CAS Cookie 换取令牌后立即丢弃），Windows / macOS 桌面端内置「钉钉扫码登录」、「导入令牌/Cookie…」与「清除临时令牌」。均纯 HTTPS 直连并校验 `student_id == SWUDK_USERNAME`，绝不自动读取系统浏览器 Cookie 数据库；所得 `fighter-auth-token` 实测有效期约 **2 小时**，仅作学校统一认证故障期应急，日常定时仍应使用账号密码。
+- **v4 瑞数 WAF 适配（Chromium 方案）**：`deploy/ruishu/ruishu.py` 启动无头 Chromium 完成 CAS 登录（TAC 滑块由 OpenCV 孔检测定位），进入 EMAP 应用页后经页面自身 jQuery 发出业务请求（天然带瑞数签名）；复用 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`，与 Rust CLI 共存互不替换，详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 - **跨版本兼容与安全边界**：
   - 提交后严格回读学校接口确认，HTTP 200 不会直接判为成功；
   - 动态发现并校验 SWU OAuth/CAS 登录链，异常主机/重定向/结构均 Fail-Closed；
@@ -35,14 +36,14 @@
 
 ## 版本与下载
 
-当前源码与最新正式版为 **`v3.1.1 · MatchAll`**（Android **`2.0.3 / versionCode=14`**），下载见 **[Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest)**，完整变更与修复细节见 **[v3.1.1 发布说明](docs/releases/v3.1.1.md)**、[v3.1.0 发布说明](docs/releases/v3.1.0.md)、[v3.0.1 发布说明](docs/releases/v3.0.1.md) 与 [v3.0.0 发布说明](docs/releases/v3.0.0.md)。末代 Python 实现与历史脚本已归档至分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1)（连同 `rust-v2.4.1-pre.1` 作为历史/回滚归档保留）。
+当前源码与最新正式版为 **`v4.0.0 · MatchAll`**（Android **`2.0.3 / versionCode=14`**），下载见 **[Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest)**，完整变更与修复细节见 **[v4.0.0 发布说明](docs/releases/v4.0.0.md)**、[v3.1.0 发布说明](docs/releases/v3.1.0.md)、[v3.0.1 发布说明](docs/releases/v3.0.1.md) 与 [v3.0.0 发布说明](docs/releases/v3.0.0.md)。末代 Python 实现与历史脚本已归档至分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1)（连同 `rust-v2.4.1-pre.1` 作为历史/回滚归档保留）。
 
 | 平台 | 推荐下载文件名 | 说明 |
 | --- | --- | --- |
-| **Windows 10/11 x64（安装版）** | `SWUCheckin-3.1.1-win-x64-Setup.exe` | 内置 OCR 与 CLI、DPAPI 保存、可选 `SWUCheckin-Desktop` 无黑框定时；未代码签名，详见 [桌面指南](docs/windows-desktop.md) |
-| **Windows 10/11 x64（免安装版）** | `SWUCheckin-3.1.1-win-x64-Portable.zip` | 全部解压即可运行；与安装版共用用户目录和锁，详见 [免安装指南](docs/windows-portable.md) |
-| **macOS 15（预览版）** | `SWUCheckin-3.1.1-macos15-{arm64,x86_64}-preview.zip`<br>`swu-checkin-3.1.1-macos15-{arm64,x86_64}.tar.gz` | 原生分架构 `.app`（含 OCR）与独立 CLI；可选系统钥匙串、内存 token、无后台任务、ad-hoc 未公证预览，详见 [macOS 指南](docs/macos-desktop.md) |
-| **Linux 服务器 / CLI** | `swu-checkin-3.1.1-linux-{x86_64,aarch64}-with-ocr.tar.gz`<br>`swu-checkin-3.1.1-linux-{x86_64,aarch64}-no-ocr.tar.gz` | `GLIBC_<=2.28`，含 `swu-checkin` 与 `swu-checkin-notify`（Telegram Bot API / SMTP）；详见 [服务器部署](DEPLOYMENT.md) |
+| **Windows 10/11 x64（安装版）** | `SWUCheckin-4.0.0-win-x64-Setup.exe` | 内置 OCR 与 CLI、DPAPI 保存、可选 `SWUCheckin-Desktop` 无黑框定时；未代码签名，详见 [桌面指南](docs/windows-desktop.md) |
+| **Windows 10/11 x64（免安装版）** | `SWUCheckin-4.0.0-win-x64-Portable.zip` | 全部解压即可运行；与安装版共用用户目录和锁，详见 [免安装指南](docs/windows-portable.md) |
+| **macOS 15（预览版）** | `SWUCheckin-4.0.0-macos15-{arm64,x86_64}-preview.zip`<br>`swu-checkin-4.0.0-macos15-{arm64,x86_64}.tar.gz` | 原生分架构 `.app`（含 OCR）与独立 CLI；可选系统钥匙串、内存 token、无后台任务、ad-hoc 未公证预览，详见 [macOS 指南](docs/macos-desktop.md) |
+| **Linux 服务器 / CLI** | `swu-checkin-4.0.0-linux-{x86_64,aarch64}-with-ocr.tar.gz`<br>`swu-checkin-4.0.0-linux-{x86_64,aarch64}-no-ocr.tar.gz` | `GLIBC_<=2.28`，含 `swu-checkin` 与 `swu-checkin-notify`（Telegram Bot API / SMTP）；详见 [服务器部署](DEPLOYMENT.md) |
 | **Android 7.0+（64 位）** | `SWUCheckin-2.0.3-android.apk` | Rust UniFFI 驱动（`arm64-v8a` / `x86_64`，16 KB 页对齐），人工验证码、Keystore 加密保存、先查再手动提交；可从 `1.1.4` / `2.0.0` / `2.0.1` / `2.0.2` 覆盖升级，详见 [Android 指南](docs/android-client.md) |
 
 > 仅公开发布页中列出的文件为官方交付资产，下载后务必用同页 `SHA256SUMS.txt` 核对哈希。本工具沿用学校记录的寝室坐标，不测量真实 GPS，仅可在本人确实在寝且符合学校规定时启用正式签到。
@@ -59,7 +60,8 @@
 | Windows 中文窗口 / 自动任务 | [Windows 桌面版](docs/windows-desktop.md) | 独立 EXE（≤ 35 MiB）、默认不联网、无黑框 `--scheduled`、可原地升级 |
 | macOS 中文窗口预览 | [macOS 桌面预览](docs/macos-desktop.md) | 原生分架构 `.app`、系统钥匙串保存、无后台任务、ad-hoc 未公证 |
 | Android 手机手动操作 | [Android 客户端](docs/android-client.md) | 人工验证码、防截屏加密保存、先查询再确认提交、无后台任务 |
-| 无自己服务器 | [GitHub Actions](GITHUB_ACTIONS.md) | fork 即用，自动拉取 `v3.1.1` Rust CLI 运行；支持多账号与邮件告警（cron 可能有延迟） |
+| 门户被瑞数 WAF 拦截 | [瑞数 WAF 适配（v4）](docs/ruishu-waf.md) | 无头 Chromium + OpenCV 过 TAC 滑块，业务请求经页面 jQuery 带瑞数签名，与 Rust 版共存 |
+| 无自己服务器 | [GitHub Actions](GITHUB_ACTIONS.md) | fork 即用，自动拉取 `v4.0.0` Rust CLI 运行；支持多账号与邮件告警（cron 可能有延迟） |
 
 ---
 
@@ -129,8 +131,9 @@ uv lock --check
 - [Windows 桌面版](docs/windows-desktop.md) / [Windows 免安装版](docs/windows-portable.md) / [旧脚本迁移](docs/windows.md)
 - [macOS 桌面预览](docs/macos-desktop.md) / [Android 手动客户端](docs/android-client.md) / [Android 运行环境验收](docs/android-feasibility.md)
 - [服务器部署（systemd）](DEPLOYMENT.md) / [GitHub Actions 指南](GITHUB_ACTIONS.md)
+- [瑞数 WAF 与 TAC 滑块适配（v4）](docs/ruishu-waf.md)：无头 Chromium 过 TAC 滑块、EMAP 业务请求经页面 jQuery
 - [故障排查](docs/troubleshooting.md) / [安全模型](docs/security.md) / [OAuth 登录发现](docs/oauth-login-discovery.md)
-- [v3.1.1 发布说明](docs/releases/v3.1.1.md) · [v3.1.0 发布说明](docs/releases/v3.1.0.md) · [v3.0.1 发布说明](docs/releases/v3.0.1.md) · [v3.0.0 发布说明](docs/releases/v3.0.0.md) · [v2.4.1（末代 Python）](docs/releases/v2.4.1.md) · [Rust 切换计划](docs/releases/rust-cutover-plan.md) · [跨平台验收清单](docs/releases/rust-acceptance-checklist.md)
+- [v4.0.0 发布说明](docs/releases/v4.0.0.md) · [v3.1.0 发布说明](docs/releases/v3.1.0.md) · [v3.0.1 发布说明](docs/releases/v3.0.1.md) · [v3.0.0 发布说明](docs/releases/v3.0.0.md) · [v2.4.1（末代 Python）](docs/releases/v2.4.1.md) · [Rust 切换计划](docs/releases/rust-cutover-plan.md) · [跨平台验收清单](docs/releases/rust-acceptance-checklist.md)
 - [开发、CI 与发布](docs/development.md) / [贡献指南](CONTRIBUTING.md) / [维护与归属](MAINTAINERS.md)
 
 ## 支持、署名与许可证

@@ -202,7 +202,7 @@ chmod 0755 "$STAGE_DIR/bin/swu-checkin"
 ln -s swu-checkin "$STAGE_DIR/bin/swu-checkin-notify"
 cp "$REPO_ROOT/LICENSE" "$STAGE_DIR/LICENSE"
 
-for unit in "$REPO_ROOT"/deploy/systemd-rust/*.service "$REPO_ROOT"/deploy/systemd-rust/*.timer; do
+for unit in "$REPO_ROOT"/deploy/systemd/*.service "$REPO_ROOT"/deploy/systemd/*.timer; do
   [[ -e "$unit" ]] || continue
   cp "$unit" "$STAGE_DIR/deploy/systemd/$(basename "$unit")"
   chmod 0644 "$STAGE_DIR/deploy/systemd/$(basename "$unit")"

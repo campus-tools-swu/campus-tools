@@ -162,7 +162,7 @@ def main():
     if any(marker in files["bin/" + name] for marker in [b"SWU_CONTRACT_URL", b"contract-offline-version"]):
         raise SystemExit("release binary contains contract test hooks")
     if linux:
-        for unit in sorted((ROOT / "deploy/systemd-rust").iterdir()):
+        for unit in sorted((ROOT / "deploy/systemd").iterdir()):
             if unit.suffix not in {".service", ".timer"}:
                 continue
             files["deploy/systemd/" + unit.name] = unit.read_bytes()

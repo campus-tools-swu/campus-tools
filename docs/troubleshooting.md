@@ -2,7 +2,7 @@
 
 先记录版本/tag 或 commit SHA、平台、运行方式、北京时间、业务状态码、进程退出码和安全 `stage`。不要记录账号值、密码、token、验证码、ticket、完整回调 URL、宿舍地址、坐标或原始 API body。
 
-本文以所在源码 commit 为准。当前 Python/Windows 版本为 **2.4.1**，Android 为 **1.1.4**，开发者为 MatchAll；报错时同时核对 tag/commit、实际包和签名。下载与平台支持范围见 [v2.4.1](releases/v2.4.1.md)，历史失败与旧版证据按各自发行记录保留。
+本文以所在源码 commit 为准。当前 Rust 主线为 **v4.0.0**（v4 瑞数 WAF 适配），Android 为 **2.0.3**，开发者为 MatchAll；报错时同时核对 tag/commit、实际包和签名。下载与平台支持范围见 [v4.0.0](releases/v4.0.0.md)，历史失败与旧版证据按各自发行记录保留。
 
 ## 基础检查顺序
 
@@ -165,6 +165,19 @@ JSON 中 `code` 与进程退出码是不同概念；code 2 的英文名称为 `a
 `status` 只读文件，不发网络请求。文件按上海日期保存最近最多 10 条正式调用，内部重试不是独立记录；聚合“成功”表示保存的这些记录中曾出现成功终态，不一定是最近一次。缺失文件退出 `0`，损坏/不可读退出 `1`；日期会原样显示，不会自动过滤或刷新旧日期。
 
 本地保存失败不会改变已经返回的远端结果；CLI/桌面会给出安全提示。不要因磁盘、权限或坏状态文件导致的警告盲目重复签到。桌面定时另有 `desktop-last-run.json` 保存最近一次非敏感结果，包括 probe；它不等同于正式状态文件。
+
+## v4 瑞数 WAF 适配（Chromium 方案）排障
+
+v4 适配器（`deploy/ruishu/ruishu.py` + `swu-checkin-v4.service`）不走 Rust CLI，而是用本机 Chromium 完成门户登录与 EMAP 业务请求。常见现象：
+
+- **`!! TAC never passed`（状态 3）**：TAC 滑块 12 次尝试内未通过。先确认 `/cas/check` 返回体是 `4001` 还是其他；滑块背景变化或拖动偏移异常时，检查 `ruishu.py` 的孔检测阈值与扫描范围，不要盲目连续重跑。
+- **`do_tac budget ... exhausted`（状态 3）**：`do_tac` 总时长达到 `SWUDK_TAC_BUDGET`（默认 240 秒）上限主动 break，属预算保护而非新故障；先核对上一轮是否已有 `status recorded`，再决定是否调大 `SWUDK_TAC_BUDGET` 或检查孔检测阈值。
+- **`status write failed` / `Result=failed` 但业务码正常**：`finish()` 写 `status.json` 失败（磁盘满、权限不足）时返回 `1`，让 systemd 记录失败而不是虚报成功；核对 `/var/lib/swu-checkin` 属主与 `swu-checkin` 用户写权限，以及 `SWUDK_STATUS_FILE` 是否被覆盖。
+- **`NO_JQ` 或业务 `ERR:`**：应用页 `WIS_CONFIG` 未就绪或页面未加载完。v4 会轮询最多 5 次；仍失败时手动打开 `APP_URL` 确认 CAS 跳转链是否完整，再检查 `url_app=` 日志。
+- **`getKqInfo code=...`**：应用页返回非 `0` 业务码，多为登录态或权限问题；先跑门户登录确认账号可用，再看 `url_after=` 是否落在融合门户。
+- **状态文件未更新**：v4 复用 `/var/lib/swu-checkin/status.json`；确认 `swu-checkin` 用户对 `/var/lib/swu-checkin` 有写权限（`StateDirectory=swu-checkin`），以及 `SWUDK_STATUS_FILE` 未被覆盖。
+
+完整方案与 unit 说明见 [瑞数 WAF 与 TAC 滑块适配](ruishu-waf.md)。
 
 ## GitHub Actions 延迟
 

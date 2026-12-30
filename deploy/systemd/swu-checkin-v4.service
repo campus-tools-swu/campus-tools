@@ -1,0 +1,34 @@
+[Unit]
+Description=SWU dormitory check-in v4 (Ruishu WAF adapter via headless Chromium)
+Documentation=https://github.com/matchallcode/swu-checkin
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/swu-checkin/credentials.env
+
+[Service]
+Type=oneshot
+User=swu-checkin
+Group=swu-checkin
+WorkingDirectory=/opt/swu-checkin-rust-v4
+EnvironmentFile=/etc/swu-checkin/credentials.env
+Environment=TZ=Asia/Shanghai
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/swu-checkin-v4/ms-playwright
+Environment=SWUDK_STATUS_FILE=/var/lib/swu-checkin/status.json
+ExecStart=/opt/swu-checkin-v4/venv/bin/python /opt/swu-checkin-rust-v4/ruishu.py
+StateDirectory=swu-checkin
+StateDirectoryMode=0770
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/swu-checkin
+RestrictAddressFamilies=AF_INET AF_INET6
+# do_tac worst case: 12 attempts x (slider reload + up to 21 drag steps) plus
+# portal/app page loads can exceed 300 s; give the oneshot headroom so a slow
+# TAC solve is not killed before it records its status.
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target
