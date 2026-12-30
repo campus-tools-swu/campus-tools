@@ -171,6 +171,8 @@ JSON 中 `code` 与进程退出码是不同概念；code 2 的英文名称为 `a
 v4 适配器（`deploy/ruishu/ruishu.py` + `swu-checkin-v4.service`）不走 Rust CLI，而是用本机 Chromium 完成门户登录与 EMAP 业务请求。常见现象：
 
 - **`!! TAC never passed`（状态 3）**：TAC 滑块 12 次尝试内未通过。先确认 `/cas/check` 返回体是 `4001` 还是其他；滑块背景变化或拖动偏移异常时，检查 `ruishu.py` 的孔检测阈值与扫描范围，不要盲目连续重跑。
+- **`do_tac budget ... exhausted`（状态 3）**：`do_tac` 总时长达到 `SWUDK_TAC_BUDGET`（默认 240 秒）上限主动 break，属预算保护而非新故障；先核对上一轮是否已有 `status recorded`，再决定是否调大 `SWUDK_TAC_BUDGET` 或检查孔检测阈值。
+- **`status write failed` / `Result=failed` 但业务码正常**：`finish()` 写 `status.json` 失败（磁盘满、权限不足）时返回 `1`，让 systemd 记录失败而不是虚报成功；核对 `/var/lib/swu-checkin` 属主与 `swu-checkin` 用户写权限，以及 `SWUDK_STATUS_FILE` 是否被覆盖。
 - **`NO_JQ` 或业务 `ERR:`**：应用页 `WIS_CONFIG` 未就绪或页面未加载完。v4 会轮询最多 5 次；仍失败时手动打开 `APP_URL` 确认 CAS 跳转链是否完整，再检查 `url_app=` 日志。
 - **`getKqInfo code=...`**：应用页返回非 `0` 业务码，多为登录态或权限问题；先跑门户登录确认账号可用，再看 `url_after=` 是否落在融合门户。
 - **状态文件未更新**：v4 复用 `/var/lib/swu-checkin/status.json`；确认 `swu-checkin` 用户对 `/var/lib/swu-checkin` 有写权限（`StateDirectory=swu-checkin`），以及 `SWUDK_STATUS_FILE` 未被覆盖。

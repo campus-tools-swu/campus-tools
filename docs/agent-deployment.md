@@ -132,3 +132,22 @@
 5. 触发一次只读 `sudo systemctl start swu-checkin-probe.service` 确认当前学校接口与登录链是否正常；
 6. 若发现 Rust 版存在阻塞问题且需要立即回滚，不要犹豫，按我确认后的指示用 `/etc/swu-checkin/*.bak-v2.4.1` 恢复旧 Python unit 并重载，保持当天通知标记不动。
 ```
+
+---
+
+## 场景六：v4 瑞数 WAF 适配部署（Chromium 方案）
+
+适用对象：门户被瑞数 WAF 拦截、Rust CLI 登录链异常或需要独立验证的 Linux 主机。v4 适配器（`deploy/ruishu/ruishu.py`）用无头 Chromium 完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出；它与 `swu-checkin.service` 共存互不替换。把这段发给 Agent：
+
+```text
+请帮我把这台 Linux 服务器部署 swu-checkin v4 瑞数 WAF 适配（deploy/ruishu/ruishu.py + swu-checkin-v4.service）。请严格遵守以下要求与安全边界：
+
+1. 环境侦察（只读，严禁打印敏感值）：
+   - 检查 `python3.13 --version`、`/opt/swu-checkin-v4`、`/var/lib/swu-checkin`、`/etc/swu-checkin/credentials.env`（应 0600 root:root）；
+   - 确认旧 `swu-checkin.service` / `swu-checkin-v4.service` 状态，同一账号只保留一套正式调度。
+2. 准备 venv：`/opt/swu-checkin-v4/venv`（python3.13 + playwright + opencv-python-headless + numpy），放置 `ruishu.py` 到 `/opt/swu-checkin-rust-v4/`，并把 Playwright Chromium 解压到 `/opt/swu-checkin-v4/ms-playwright`（unit 已设 `PLAYWRIGHT_BROWSERS_PATH`）。
+3. 安装 `swu-checkin-v4.service` / `swu-checkin-v4.timer` 到 `/etc/systemd/system/`，`daemon-reload` 后 `systemd-analyze verify` 通过。
+4. 触发一次 `sudo systemctl start swu-checkin-v4.service` 只读验证：日志应出现 TAC 通过、`getKqInfo code=0`、`status recorded: [...]`，且 `Result=success`；TAC 12 轮内未通过会记 `3`（登录失败）属正常保护，不要盲目连续重跑。
+5. 验证通过后 `sudo systemctl enable --now swu-checkin-v4.timer`（21:10 / 21:29 / 21:45 Asia/Shanghai）。
+6. 全程禁止打印 `credentials.env`、`notify.env`、token 或坐标；回滚时停用 v4 timer、恢复备份 unit 并重新 enable 旧 timer。
+```

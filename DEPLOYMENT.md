@@ -236,8 +236,18 @@ sudo swu-checkin-set-credentials --sync-notify
 学校门户升级为瑞数 WAF 后，纯 `requests` 客户端可能被拦截；v4 适配器改用本机 Chromium 在无头模式完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出（自动带瑞数签名）。它不替换 `swu-checkin.service`，而是作为独立 unit 与旧版共存：
 
 ```bash
-# 安装 v4 unit（需先准备 venv：python >= 3.13 + playwright + opencv-python-headless + numpy，
-# 并把 Playwright 浏览器解压到 /opt/swu-checkin-v4/ms-playwright）
+# 1. 准备 venv（python >= 3.13 + playwright + opencv-python-headless + numpy），
+#    并把 Playwright 浏览器解压到 /opt/swu-checkin-v4/ms-playwright（unit 已设 PLAYWRIGHT_BROWSERS_PATH）
+sudo install -d -m 0755 /opt/swu-checkin-v4
+python3.13 -m venv /opt/swu-checkin-v4/venv
+/opt/swu-checkin-v4/venv/bin/pip install playwright opencv-python-headless numpy
+
+# 2. 放置适配器与浏览器
+sudo install -m 0755 deploy/ruishu/ruishu.py /opt/swu-checkin-rust-v4/ruishu.py
+PLAYWRIGHT_BROWSERS_PATH=/opt/swu-checkin-v4/ms-playwright \
+  /opt/swu-checkin-v4/venv/bin/python -m playwright install chromium
+
+# 3. 安装 unit 并验证
 sudo install -m 0644 deploy/systemd/swu-checkin-v4.service /etc/systemd/system/swu-checkin-v4.service
 sudo install -m 0644 deploy/systemd/swu-checkin-v4.timer /etc/systemd/system/swu-checkin-v4.timer
 sudo systemctl daemon-reload
@@ -246,7 +256,7 @@ sudo systemctl start swu-checkin-v4.service        # 只读验证：应看到 st
 sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
 ```
 
-v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；切换到 v4 后停用旧 `swu-checkin.timer` 即可，回滚时反向操作。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
+v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；切换到 v4 后停用旧 `swu-checkin.timer` 即可，回滚时反向操作（恢复 `/etc/swu-checkin/*.bak-*` unit 并重新 enable 旧 timer）。`TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮拖拽的最坏耗时；适配器另有 `SWUDK_TAC_BUDGET`（默认 240 秒）总预算，`do_tac` 耗尽即记 `3` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 
 ---
 

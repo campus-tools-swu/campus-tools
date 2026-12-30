@@ -26,6 +26,7 @@ GitHub Release 资产、临时 Actions artifact 和源码 checkout 是不同交�
 | [`crates/swu-desktop`](../crates/swu-desktop/) | Windows & macOS 桌面应用：Slint `1.16.1` UI、后台状态控制器、`AboutSlint` 署名弹窗 |
 | [`crates/swu-android-ffi`](../crates/swu-android-ffi/) | Android UniFFI 原生绑定：双 ABI `libswu_android_ffi.so`（16 KB 页对齐），取代 Chaquopy/CPython |
 | [`deploy/`](../deploy/) | Linux systemd units（`deploy/systemd/` 与 `deploy/systemd-rust/`）、凭据录入器与 Unix 权限校验 |
+| [`deploy/ruishu/`](../deploy/ruishu/) | v4 瑞数 WAF 适配 `ruishu.py`：无头 Chromium 过 TAC 滑块、EMAP 业务请求经页面 jQuery、状态写 `/var/lib/swu-checkin/status.json` |
 | [`scripts/rust/`](../scripts/rust/)、[`packaging/rust/`](../packaging/rust/) | ONNX Runtime / ddddocr SHA-256 锁定清单、Linux/Cross 构建与 GLIBC/许可核对 |
 | [`scripts/windows/`](../scripts/windows/)、[`packaging/windows/`](../packaging/windows/) | `build-rust.ps1`、Inno Setup `swu-checkin-rust.iss` 与原地升级验证 (`verify-rust-upgrade.ps1`) |
 | [`scripts/macos/`](../scripts/macos/) | `build-rust.sh` 原生 `.app` + CLI 打包与 OCR/许可清单组装 |

@@ -25,6 +25,7 @@
 - **懒加载 OCR 与运行期供应链防篡改**：桌面端与 `with-ocr` CLI 内置 `ddddocr 1.6.1` 同源模型与 `ONNX Runtime 1.23.2`（`OnceLock` 按需懒加载，`status`、`notify` 或已持有有效缓存 token 时完全不加载 ORT），打开模型前强制执行防符号链接句柄检查与 `SHA-256` 校验。
 - **原生桌面与无黑框定时调度**：Windows / macOS 采用 Slint `1.16.1` 中文原生窗口；Windows 通过原生 COM `ITaskService` 探测计划任务并在入口短路 `--scheduled`，彻底消除定时触发控制台黑框，并与 `v2.4.1` 共用安装 ID 和 `%LOCALAPPDATA%\SWUCheckin` 凭据目录。
 - **内置无浏览器应急授权（CLI / 桌面端）**：CLI 新增 `qr-login`（纯终端 UTF-8 二维码扫码，单次上限 120 秒）与 `import-cookie`（适配 Safari 与短信/邮箱验证码登录，仅内存提取白名单 CAS Cookie 换取令牌后立即丢弃），Windows / macOS 桌面端内置「钉钉扫码登录」、「导入令牌/Cookie…」与「清除临时令牌」。均纯 HTTPS 直连并校验 `student_id == SWUDK_USERNAME`，绝不自动读取系统浏览器 Cookie 数据库；所得 `fighter-auth-token` 实测有效期约 **2 小时**，仅作学校统一认证故障期应急，日常定时仍应使用账号密码。
+- **v4 瑞数 WAF 适配（Chromium 方案）**：`deploy/ruishu/ruishu.py` 启动无头 Chromium 完成 CAS 登录（TAC 滑块由 OpenCV 孔检测定位），进入 EMAP 应用页后经页面自身 jQuery 发出业务请求（天然带瑞数签名）；复用 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`，与 Rust CLI 共存互不替换，详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 - **跨版本兼容与安全边界**：
   - 提交后严格回读学校接口确认，HTTP 200 不会直接判为成功；
   - 动态发现并校验 SWU OAuth/CAS 登录链，异常主机/重定向/结构均 Fail-Closed；
@@ -59,6 +60,7 @@
 | Windows 中文窗口 / 自动任务 | [Windows 桌面版](docs/windows-desktop.md) | 独立 EXE（≤ 35 MiB）、默认不联网、无黑框 `--scheduled`、可原地升级 |
 | macOS 中文窗口预览 | [macOS 桌面预览](docs/macos-desktop.md) | 原生分架构 `.app`、系统钥匙串保存、无后台任务、ad-hoc 未公证 |
 | Android 手机手动操作 | [Android 客户端](docs/android-client.md) | 人工验证码、防截屏加密保存、先查询再确认提交、无后台任务 |
+| 门户被瑞数 WAF 拦截 | [瑞数 WAF 适配（v4）](docs/ruishu-waf.md) | 无头 Chromium + OpenCV 过 TAC 滑块，业务请求经页面 jQuery 带瑞数签名，与 Rust 版共存 |
 | 无自己服务器 | [GitHub Actions](GITHUB_ACTIONS.md) | fork 即用，自动拉取 `v3.1.1` Rust CLI 运行；支持多账号与邮件告警（cron 可能有延迟） |
 
 ---
@@ -129,6 +131,7 @@ uv lock --check
 - [Windows 桌面版](docs/windows-desktop.md) / [Windows 免安装版](docs/windows-portable.md) / [旧脚本迁移](docs/windows.md)
 - [macOS 桌面预览](docs/macos-desktop.md) / [Android 手动客户端](docs/android-client.md) / [Android 运行环境验收](docs/android-feasibility.md)
 - [服务器部署（systemd）](DEPLOYMENT.md) / [GitHub Actions 指南](GITHUB_ACTIONS.md)
+- [瑞数 WAF 与 TAC 滑块适配（v4）](docs/ruishu-waf.md)：无头 Chromium 过 TAC 滑块、EMAP 业务请求经页面 jQuery
 - [故障排查](docs/troubleshooting.md) / [安全模型](docs/security.md) / [OAuth 登录发现](docs/oauth-login-discovery.md)
 - [v3.1.1 发布说明](docs/releases/v3.1.1.md) · [v3.1.0 发布说明](docs/releases/v3.1.0.md) · [v3.0.1 发布说明](docs/releases/v3.0.1.md) · [v3.0.0 发布说明](docs/releases/v3.0.0.md) · [v2.4.1（末代 Python）](docs/releases/v2.4.1.md) · [Rust 切换计划](docs/releases/rust-cutover-plan.md) · [跨平台验收清单](docs/releases/rust-acceptance-checklist.md)
 - [开发、CI 与发布](docs/development.md) / [贡献指南](CONTRIBUTING.md) / [维护与归属](MAINTAINERS.md)

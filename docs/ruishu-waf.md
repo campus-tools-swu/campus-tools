@@ -13,6 +13,7 @@
 1. **真浏览器跑 WAF**：Playwright 启动 Chromium，先访问门户触发瑞数 JS 注入，让页面自己完成环境校验与签名；后续业务 XHR 全部通过页面上下文里的 `$.ajax` 发出，天然带上瑞数签名。
 2. **TAC 滑块自动识别**：读取 `tianai-captcha-slider-bg-img` 背景图，用 OpenCV 在 HSV 空间定位孔（`S<45 & V>130 & V<208`、形态学开运算、连通域筛选），把孔质心换算为拖拽距离，逐档微调直到 `/cas/check` 返回 token；失败自动重开滑块重试。
 3. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
+4. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，外层循环（最多 12 轮）与内层拖拽扫描都会检查 `SWUDK_TAC_BUDGET`（默认 240 秒，环境变量可覆盖）；预算耗尽即 break 返回 `False`，由 `main()` 记 `3`（登录失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
 
 ## 部署
 
@@ -22,15 +23,30 @@ v4 适配器位于 `deploy/ruishu/ruishu.py`，配套 unit 在 `deploy/systemd/`
 - Playwright 浏览器（`PLAYWRIGHT_BROWSERS_PATH` 指向本地 Chromium 目录）。
 
 ```bash
+# 1. 创建 venv 并安装依赖（Python >= 3.13）
+sudo install -d -m 0755 /opt/swu-checkin-v4
+python3.13 -m venv /opt/swu-checkin-v4/venv
+/opt/swu-checkin-v4/venv/bin/pip install playwright opencv-python-headless numpy
+
+# 2. 放置适配器与 Playwright 浏览器（unit 已设 PLAYWRIGHT_BROWSERS_PATH=/opt/swu-checkin-v4/ms-playwright）
+sudo install -m 0755 deploy/ruishu/ruishu.py /opt/swu-checkin-rust-v4/ruishu.py
+PLAYWRIGHT_BROWSERS_PATH=/opt/swu-checkin-v4/ms-playwright \
+  /opt/swu-checkin-v4/venv/bin/python -m playwright install chromium
+
+# 3. 安装 unit 并验证
 sudo install -m 0644 deploy/systemd/swu-checkin-v4.service /etc/systemd/system/swu-checkin-v4.service
 sudo install -m 0644 deploy/systemd/swu-checkin-v4.timer /etc/systemd/system/swu-checkin-v4.timer
 sudo systemctl daemon-reload
 systemd-analyze verify swu-checkin-v4.service swu-checkin-v4.timer
-sudo systemctl start swu-checkin-v4.service        # 只读验证
+sudo systemctl start swu-checkin-v4.service        # 只读验证：应看到 status recorded
 sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
 ```
 
 unit 要点：专用 `swu-checkin` 用户、`ProtectSystem=strict`、`ProtectHome=read-only`、`ReadWritePaths=/var/lib/swu-checkin`、`TimeoutStartSec=600`（TAC 最多 12 轮、每轮最多 21 档拖拽，最坏约 6–7 分钟，留足余量避免被 systemd 提前杀掉导致 status.json 不更新）；凭据仍读 `0600 root:root` 的 `/etc/swu-checkin/credentials.env`（`SWUDK_USERNAME` / `SWUDK_PASSWORD`），不要把账号写进 unit。
+
+退出码与状态写入：所有终态统一经 `finish(code, message, rc)` —— 先写 `status.json` 再返回进程退出码；`record_status` 失败（磁盘满、权限不足等）时 `finish` 返回 `1`，使 systemd 的 `Result` / `ExecMainStatus` 能反映“状态未写入”的失败，避免当天记录陈旧却显示成功。TAC 总时长预算 `SWUDK_TAC_BUDGET`（默认 240 秒）限制 `do_tac`，耗尽即 break 返回 `False`，由 `main()` 记 `3`（登录失败）退出，交给 timer 下一轮重试。
+
+实跑参考（2026-12-30，aarch64 主服务器）：TAC 第 4 轮通过（`D=107`）→ 融合门户落地 → `getKqInfo` 返回 `code=0`、`HAS_QD:"1"` → `status recorded: [2] 已签到`，`Result=success`。
 
 ## 状态与通知
 
