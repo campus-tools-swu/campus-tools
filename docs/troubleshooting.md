@@ -18,10 +18,10 @@ swu-checkin probe
 普通本地 run 默认不写状态，第一条状态查询可能没有记录；需要时使用 `status --file PATH`。systemd 部署再检查：
 
 ```bash
-systemctl status swu-checkin.timer --no-pager -l
-systemctl status swu-checkin.service --no-pager -l
-sudo journalctl -u swu-checkin.service -n 100 --no-pager
-sudo -u swu-checkin /opt/swu-checkin/.venv/bin/swu-checkin status --file /var/lib/swu-checkin/status.json
+systemctl status swu-checkin-v4.timer --no-pager -l
+systemctl status swu-checkin-v4.service --no-pager -l
+sudo journalctl -u swu-checkin-v4.service -n 100 --no-pager
+sudo -u swu-checkin /opt/swu-checkin-rust/bin/swu-checkin status --file /var/lib/swu-checkin/status.json
 ```
 
 `doctor` 默认使用 fresh authentication，也支持可选环境变量 `SWUDK_AUTH_TOKEN`，但不读写 token cache；认证通过后分别检查请假、学生、宿舍和任务接口，全部检查通过才退出 `0`。它不表示现在有任务或本人在寝。`probe` 不提交签到或写正式运行状态，但可能更新或清理初始身份校验失效的 cache；业务读取阶段才失效的 cache 不自动恢复。上述命令（以及 `qr-login` / `import-cookie` / `import-token` / `clear-token`）均不会获取正式运行锁（`RuntimeLock`）、不写 `status.json`、不提交签到。
@@ -221,7 +221,7 @@ Get-ScheduledTask -TaskName "SWUCheckin-Daily"
 3. 核实期望状态后重新打开应用，触发只读本地查询；不要连续点创建/删除或通过删配置文件伪装关闭
 4. 若仍未知，报告版本、Windows 版本、查询/启停哪个步骤失败和固定错误提示，勿附凭据或完整任务/配置转储
 
-当前离线测试与 Windows CI 覆盖了相应分支，但不能保证所有 Windows 权限、语言、账户或环境都不会误报。部署和验收边界见 [Windows 桌面版](windows-desktop.md) 与 [旧版 Windows CLI](windows.md)。
+当前离线测试与 Windows CI 覆盖了相应分支，但不能保证所有 Windows 权限、语言、账户或环境都不会误报。部署和验收边界见 [Windows 桌面版](windows-desktop.md) 与[服务器部署](../DEPLOYMENT.md)。
 
 ## 安全提交 Issue
 
@@ -240,7 +240,7 @@ Issue 至少包含版本或 commit SHA、系统与 Python 版本、部署方式�
 ## Android 手动客户端
 
 - 仅支持 Android 7.0 / API 24 及以上的 arm64-v8a、x86_64；32 位设备没有当前 APK 对应的原生运行库
-- 区分当前 1.1.4 / versionCode=10 的持久签名正式包和 `.feasibility` CI debug 验证；1.1.4 可从同包名、同证书的 0.1.2-preview 保持数据覆盖升级，但不是旧 debug 的覆盖升级，debug 中的账号须在正式包重输。版本/包名可在系统应用信息核对，签名和来源看该包报告；不因安装失败删除已有账号或擅自换证书
+- 区分持久签名正式包（当前 `2.0.3 / versionCode=14`）和 `.feasibility` CI debug 验证；可由同包名、同证书的 `0.1.2-preview`、`1.1.4` 保持数据覆盖升级，但不是旧 debug 的覆盖升级，debug 中的账号须在正式包重输。版本/包名可在系统应用信息核对，签名和来源看该包报告；不因安装失败删除已有账号或擅自换证书
 - 人工输入验证码；账号/验证码界面禁止截图是设计保护，不应关闭保护排障
 - 应用启动不联网、不自动读取保存账号。需要显式输入，或点击“读取已保存账号”后查询；查询与只读诊断不会提交签到
 - 验证码超时、取消或切到后台后，请重新发起操作获取新的挑战，不复用旧图或旧输入。软键盘遮住按钮时向下滚动；当前修复会为键盘留出空间
@@ -259,4 +259,4 @@ Issue 至少包含版本或 commit SHA、系统与 Python 版本、部署方式�
 1. 按 [systemd 部署](../DEPLOYMENT.md) 只读查看签到状态、通知 timer 和通知 service 的日志；只保留时间、固定提示和退出码，勿贴原始 OpenClaw stdout/stderr、目标或凭据。
 2. 在自己的受保护配置中核对目标、通道、账号和 OpenClaw 可用性；`--sync-notify` 只验证配置语法与目标非空，不验证真实送达。
 3. 非零退出、超时或停止阶段等待残留进程都不能单独证明“未送达”，也不能据此归因学校、Telegram 或 OpenClaw 的具体内部问题。先核实收件端，勿删除标记强行补发、连续重启或放宽服务权限。
-4. 上述核对基线尚无完整进程组清理和新增白名单诊断。同日核对时，[Issue #56](https://github.com/matchallcode/swu-checkin/issues/56) 仍开放，[PR #57](https://github.com/matchallcode/swu-checkin/pull/57) 为未合并。后续须重查 PR 状态；离线修复验证或代码合并都不证明生产已升级或根因已查明。
+4. 上述核对基线尚无完整进程组清理和新增白名单诊断。同日核对时，[Issue #56](https://github.com/matchallcode/swu-checkin/issues/56)（安全诊断发送失败并超时清理整个进程组）仍开放；[PR #57](https://github.com/matchallcode/swu-checkin/pull/57)（notify 发送隔离与有界监督 cgroup 关闭）已于 2026-12-30 合并，生产升级状态以发布页为准。

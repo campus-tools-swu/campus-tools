@@ -13,14 +13,21 @@ macOS 手动桌面预览请参见 [macOS 指南](docs/macos-desktop.md)，Androi
 ## 部署模型
 
 ```text
-swu-checkin.timer (21:10 / 21:29 / 21:45)
+swu-checkin-v4.timer (21:10 / 21:29 / 21:45)
         ↓
-swu-checkin.service (专用 swu-checkin 用户)
-        ↓ /opt/swu-checkin-rust/bin/swu-checkin run
+swu-checkin-v4.service (专用 swu-checkin 用户, TimeoutStartSec=600)
+        ↓ /opt/swu-checkin-v4/venv/bin/python /opt/swu-checkin-rust-v4/ruishu.py
+        ↓ CAS 登录（TAC 滑块）→ EMAP 应用页经 jQuery 发业务请求 → 回读确认
 /var/lib/swu-checkin/status.json + checkin.lock + auth-token-cache + coordinate-history.json
 
 可选：swu-checkin-notify.timer (21:50) → Telegram（Bot API 或 OpenClaw）/ 邮件汇总
 ```
+
+### 工作原理
+
+整条链路四步：**调度**（`swu-checkin-v4.timer` 在 21:10 / 21:29 / 21:45 触发 `swu-checkin-v4.service`）→ **认证**（无头 Chromium 完成 CAS 登录，TAC 滑块由 OpenCV 孔检测定位后拖动通过，页面主机经 `SWUDK_TRUSTED_HOSTS` 校验）→ **业务**（进入 EMAP 应用页，业务请求经页面自身 jQuery 发出、天然携带瑞数签名：`getKqInfo` 读今日任务、请假检查、`addKqInfo.do` 提交并回读确认）→ **写状态与通知**（写 `/var/lib/swu-checkin/status.json` 前对 `checkin.lock` 取 `flock`，`swu-checkin-notify` 读同一文件生成汇总）。
+
+Rust CLI（`/opt/swu-checkin-rust/bin/swu-checkin`）与 v4 适配器共用同一套 `status.json`、`checkin.lock` 与 `/etc/swu-checkin/credentials.env`：CLI 负责手动签到、`doctor` / `probe` 只读诊断与 `import-token`；v4 适配器为统一签到入口。协议细节见[瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)、[安全模型](docs/security.md)。
 
 安全边界：
 

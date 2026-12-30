@@ -149,6 +149,6 @@
 3. 安装 `swu-checkin-v4.service` / `swu-checkin-v4.timer` 到 `/etc/systemd/system/`，`daemon-reload` 后 `systemd-analyze verify` 通过。
 4. 静态验收（不访问学校接口）：`ruff check` / `ruff format --check` / `pytest` / `systemd-analyze verify swu-checkin-v4.service swu-checkin-v4.timer` 全绿；离线合成数据回放确认状态码映射与 `finish()` 行为。
 5. 首次真实运行须先取得校方允许并由本人确认：`sudo systemctl start swu-checkin-v4.service` 即经 `addKqInfo.do` **真实提交一次签到**（不是只读）。日志应出现 TAC 通过、`getKqInfo code=0`、`status recorded: [...]`，且 `Result=success`；TAC 12 轮内未通过会记 `3`（登录失败）属正常保护，不要盲目连续重跑。
-5. 验证通过后 `sudo systemctl enable --now swu-checkin-v4.timer`（21:10 / 21:29 / 21:45 Asia/Shanghai）。
-6. 全程禁止打印 `credentials.env`、`notify.env`、token 或坐标；回滚时停用 v4 timer、恢复备份 unit 并重新 enable 旧 timer。
+6. 验证通过后 `sudo systemctl enable --now swu-checkin-v4.timer`（21:10 / 21:29 / 21:45 Asia/Shanghai）。
+7. 全程禁止打印 `credentials.env`、`notify.env`、token 或坐标；回滚时停用 v4 timer、恢复备份 unit 并重新 enable 旧 timer。
 ```

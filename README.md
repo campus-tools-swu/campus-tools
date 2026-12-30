@@ -34,6 +34,19 @@
 
 ---
 
+## 工作原理
+
+整条链路一句话：**systemd 定时触发 → v4 适配器过瑞数 WAF 提交签到 → 写 `status.json` → 通知器汇总**。
+
+- **两种形态、一个内核**：`crates/swu-core` 是共用的认证与签到协议内核（Rust）；v4 瑞数适配器（`deploy/ruishu/ruishu.py`）启动无头 Chromium 完成 CAS 登录与 TAC 滑块，进入 EMAP 应用页后经页面自身 jQuery 发出业务请求（天然带瑞数签名），避免纯 `requests` 被动态安全网关拦截；
+- **签到链路**：`getKqInfo` 读取今日任务 → 检查请假 → 构造 payload → `addKqInfo.do` 提交 → 回读学校接口确认 → 写 `/var/lib/swu-checkin/status.json`（`0640`）；
+- **单写者与锁**：正式运行对 `checkin.lock` 取 `flock`，定时与手动不并发；v4 unit `TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮最多 21 档拖拽的最坏耗时，避免 status.json 未写入即被 systemd 杀掉；
+- **通知**：`swu-checkin-notify` 读取 `status.json` 生成固定文案的 Telegram / SMTP 汇总，沿路不触碰凭据。
+
+协议边界见[安全模型](docs/security.md)、[OAuth 登录发现](docs/oauth-login-discovery.md)与[瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)；CLI 参数与退出码见[CLI 与状态码参考](docs/cli-reference.md)。
+
+---
+
 ## 版本与下载
 
 当前源码与最新正式版为 **`v4.0.0 · MatchAll`**（Android **`2.0.3 / versionCode=14`**），下载见 **[Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest)**，完整变更与修复细节见 **[v4.0.0 发布说明](docs/releases/v4.0.0.md)**、[v3.1.0 发布说明](docs/releases/v3.1.0.md)、[v3.0.1 发布说明](docs/releases/v3.0.1.md) 与 [v3.0.0 发布说明](docs/releases/v3.0.0.md)。末代 Python 实现与历史脚本已归档至分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1)（连同 `rust-v2.4.1-pre.1` 作为历史/回滚归档保留）。
@@ -128,7 +141,7 @@ uv lock --check
 
 - **[AI Agent 辅助部署指南](docs/agent-deployment.md)**：给 AI Agent 使用的标准化安全部署与升级提示词
 - [快速上手](docs/quickstart.md) / [CLI 与状态码参考](docs/cli-reference.md)
-- [Windows 桌面版](docs/windows-desktop.md) / [Windows 免安装版](docs/windows-portable.md) / [旧脚本迁移](docs/windows.md)
+- [Windows 桌面版](docs/windows-desktop.md) / [Windows 免安装版](docs/windows-portable.md)
 - [macOS 桌面预览](docs/macos-desktop.md) / [Android 手动客户端](docs/android-client.md) / [Android 运行环境验收](docs/android-feasibility.md)
 - [服务器部署（systemd）](DEPLOYMENT.md) / [GitHub Actions 指南](GITHUB_ACTIONS.md)
 - [瑞数 WAF 与 TAC 滑块适配（v4）](docs/ruishu-waf.md)：无头 Chromium 过 TAC 滑块、EMAP 业务请求经页面 jQuery
