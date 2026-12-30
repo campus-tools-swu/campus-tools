@@ -5047,7 +5047,7 @@ dependencies = [
 
 [[package]]
 name = "swu-android-ffi"
-version = "3.1.1"
+version = "4.0.0"
 dependencies = [
  "getrandom 0.4.3",
  "reqwest",
@@ -5061,7 +5061,7 @@ dependencies = [
 
 [[package]]
 name = "swu-cli"
-version = "3.1.1"
+version = "4.0.0"
 dependencies = [
  "clap",
  "libc",
@@ -5077,7 +5077,7 @@ dependencies = [
 
 [[package]]
 name = "swu-core"
-version = "3.1.1"
+version = "4.0.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5096,7 +5096,7 @@ dependencies = [
 
 [[package]]
 name = "swu-desktop"
-version = "3.1.1"
+version = "4.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -5112,7 +5112,7 @@ dependencies = [
 
 [[package]]
 name = "swu-notify"
-version = "3.1.1"
+version = "4.0.0"
 dependencies = [
  "base64 0.22.1",
  "httpdate",
@@ -5127,7 +5127,7 @@ dependencies = [
 
 [[package]]
 name = "swu-ocr"
-version = "3.1.1"
+version = "4.0.0"
 dependencies = [
  "image",
  "libc",
@@ -5142,7 +5142,7 @@ dependencies = [
 
 [[package]]
 name = "swu-platform"
-version = "3.1.1"
+version = "4.0.0"
 dependencies = [
  "chrono",
  "libc",

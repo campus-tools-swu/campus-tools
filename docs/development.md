@@ -4,9 +4,9 @@
 
 ## 1. 版本与分发边界
 
-当前源码面向 [`v3.1.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v3.1.1)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **3.1.1**（`channel = "stable"`），Android 客户端为 **2.0.3 / versionCode=14**（UniFFI 原生绑定）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具。见 [v3.1.1 发布说明](releases/v3.1.1.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
+当前源码面向 [`v4.0.0`](https://github.com/matchallcode/swu-checkin/releases/tag/v4.0.0)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **4.0.0**（`channel = "stable"`），Android 客户端为 **2.0.3 / versionCode=14**（UniFFI 原生绑定）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具。见 [v4.0.0 发布说明](releases/v4.0.0.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
 
-- `Cargo.toml`、`Cargo.lock`、`pyproject.toml` 与 `uv.lock` 的项目版本同步为 **3.1.1**；Android 独立版本为 **2.0.3 / versionCode=14**。
+- `Cargo.toml`、`Cargo.lock`、`pyproject.toml` 与 `uv.lock` 的项目版本同步为 **4.0.0**；Android 独立版本为 **2.0.3 / versionCode=14**。
 - Windows 安装器 Publisher、EXE 公司信息与 Slint 窗口，Android 使用说明/清单，以及 macOS 应用信息均显示 **MatchAll**。
 - 原始 LICENSE、第三方许可（含 Slint `LicenseRef-Slint-Royalty-free-2.0`、`ddddocr 1.6.1` MIT、ONNX Runtime `1.23.2`）、仓库地址、应用 ID 和 Android 持久签名不因架构切换而重写。
 - Windows 仍未获得 Authenticode 签名，macOS 15 仍为 ad-hoc 签名且未公证（继续标为 preview）；支持边界按平台指南说明。
@@ -17,7 +17,7 @@ GitHub Release 资产、临时 Actions artifact 和源码 checkout 是不同交�
 
 | 目录/模块 | 主要职责 |
 | --- | --- |
-| [`Cargo.toml`](../Cargo.toml)、[`deny.toml`](../deny.toml) | Rust 2024 工作区总控（`version = "3.1.1"`、`MSRV 1.89`）与许可证/依赖安全审计 |
+| [`Cargo.toml`](../Cargo.toml)、[`deny.toml`](../deny.toml) | Rust 2024 工作区总控（`version = "4.0.0"`、`MSRV 1.89`）与许可证/依赖安全审计 |
 | [`crates/swu-core`](../crates/swu-core/) | Rust 纯业务核心：状态机、schema v1、`scraper` CAS/OAuth 解析、UTF-16 魔改 DES、坐标日志、有限提交回查 |
 | [`crates/swu-platform`](../crates/swu-platform/) | 跨平台系统适配：`flock`/`LockFileEx` 运行锁、Windows DPAPI、macOS Keychain、Linux 权限与状态持久化 |
 | [`crates/swu-ocr`](../crates/swu-ocr/) | 本地 OCR：`ort` 动态加载、`common_old.onnx` + `charset.json` 完整性校验（与 `ddddocr 1.6.1` 同源） |
@@ -106,7 +106,7 @@ cargo test --locked -p swu-platform
 如需在本地离线沙箱校验 Rust Windows 安装包/便携版及从旧 `v2.4.1` 数据目录迁移流程，可运行：
 
 ```powershell
-.\scripts\windows\verify-rust-upgrade.ps1 -PortableZip <PortableZip路径> -ExpectedVersion 3.1.1
+.\scripts\windows\verify-rust-upgrade.ps1 -PortableZip <PortableZip路径> -ExpectedVersion 4.0.0
 ```
 
 该脚本及 `swu-desktop` / `swu-platform` 测试均在隔离临时目录使用合成数据验证 DPAPI、0 字节 `LockFileEx` 锁、`--self-test` 与 OCR 资源，不会接入真实学校账号或生产用户配置。Linux mock 通过不能替代 Windows DPAPI、跨进程锁或 COM 任务计划程序集成验证。
@@ -181,4 +181,4 @@ PR 描述应区分“已通过”“平台跳过”“因环境无法运行”�
 
 ## 9. macOS Rust 桌面预览验证
 
-[macOS 指南](macos-desktop.md) 说明原生 arm64/x86_64 Slint `1.16.1` CI、Keychain 合成测试、`--self-test` / OCR 检查与未公证预览限制。[`macos-desktop-rust.yml`](../.github/workflows/macos-desktop-rust.yml) 分别在 `macos-15` (`arm64`) 与 `macos-15-intel` (`x86_64`) 运行 `scripts/macos/build-rust.sh`，产出带独立 `SHA256SUMS.txt` 与许可清单的 `SWUCheckin-3.1.1-macos15-<arch>-preview.zip` 及同架构独立 Rust CLI，保留 ad-hoc 签名并注明 `"notarized": false`。
+[macOS 指南](macos-desktop.md) 说明原生 arm64/x86_64 Slint `1.16.1` CI、Keychain 合成测试、`--self-test` / OCR 检查与未公证预览限制。[`macos-desktop-rust.yml`](../.github/workflows/macos-desktop-rust.yml) 分别在 `macos-15` (`arm64`) 与 `macos-15-intel` (`x86_64`) 运行 `scripts/macos/build-rust.sh`，产出带独立 `SHA256SUMS.txt` 与许可清单的 `SWUCheckin-4.0.0-macos15-<arch>-preview.zip` 及同架构独立 Rust CLI，保留 ad-hoc 签名并注明 `"notarized": false`。
