@@ -1,11 +1,11 @@
 # 快速上手（`v4.0.0`）
 
-自 `v3.0.0` 起，命令行推荐直接使用 **[Releases](https://github.com/matchallcode/swu-checkin/releases/latest)** 发布的独立 Rust 原生二进制，无需在本机安装 Python、`uv` 或 `ddddocr`。
+当前 `v4.0.0` 的 Rust 命令行推荐直接使用 **[Releases](https://github.com/matchallcode/swu-checkin/releases/latest)** 发布的独立 Rust 原生二进制，无需在本机安装 Python、`uv` 或 `ddddocr`。
 
 - 想由 AI Agent 自动帮你安装与体检：见 **[AI Agent 辅助部署指南](agent-deployment.md)**
 - Windows 桌面 / 免安装版：见 [Windows 桌面版](windows-desktop.md) 或 [Windows 免安装 ZIP](windows-portable.md)
 - macOS / Android 客户端：见 [macOS 桌面预览](macos-desktop.md) 或 [Android 客户端](android-client.md)
-- 长期服务器与云端自动化：见 [Linux systemd 部署](../DEPLOYMENT.md) 或 [GitHub Actions](../GITHUB_ACTIONS.md)
+- Linux v4 组件与现行 Rust 发行包的区别：见 [Linux systemd 指南](../DEPLOYMENT.md) 与 [v4 组件安全边界](ruishu-waf.md)；GitHub Actions 仍是独立的 Rust 工作流。
 
 ## 1. 获取可验证程序
 

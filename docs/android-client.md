@@ -1,14 +1,14 @@
-# Android 手动客户端（`2.0.3`）
+# Android 手动客户端（v4.0.0 源码 / Android `2.0.3`）
 
 Android 客户端已从 **Chaquopy/CPython 全面迁移至 Rust UniFFI 原生桥接（`crates/swu-android-ffi`）**，接入共享的 Rust `swu-core` 认证与签到核心。打开应用不会联网，也不会自动读取账号或签到。需要网络时由你主动点击查询、诊断或确认提交。
 
 ## 安装与使用
 
-最低 Android 7.0 / API 24，仅支持 `arm64-v8a` 和 `x86_64` 的 64 位设备（双 ABI `libswu_android_ffi.so` 均按 16 KB ELF 页对齐构建）。开发者为 **MatchAll**，当前版本 **`2.0.3 / versionCode=14`**，正式 APK 为 `SWUCheckin-2.0.3-android.apk`，见 **[v4.0.0](https://github.com/matchallcode/swu-checkin/releases/tag/v4.0.0)**。正式包名 `io.github.maximorabyte.swucheckin`、持久证书与 `SecureAccountStore` 均保持连续，**可由旧版 `1.1.4` / `2.0.0` / `2.0.1` / `2.0.2` 同持久证书直接覆盖升级并保留既有加密保存账号**。
+最低 Android 7.0 / API 24，仅支持 `arm64-v8a` 和 `x86_64`。开发者为 MatchAll。v4.0.0 源码的 Android 版本仍为 `2.0.3 / versionCode=14`。截至 2026-12-31，v4.0.0 Release 未列出 Android APK；最近已公开的同版本 APK 位于 [v3.1.1 的 Android 2.0.3 APK](https://github.com/matchallcode/swu-checkin/releases/tag/v3.1.1)。不把旧包当作 v4.0.0 新构建。 正式包名 `io.github.maximorabyte.swucheckin`，覆盖升级须核对实际 APK 的版本、包名和持久签名；保留已有应用数据，不卸载以排障。
 
 云端 [Android 工作流](https://github.com/matchallcode/swu-checkin/actions/workflows/android-feasibility.yml)继续提供保留 14 天的 debug 验证 artifact。`app-debug.apk` 使用 `.feasibility` 包名与临时 debug 证书，版本带 `-debug`；测试 APK 只供开发验收，日常使用不用安装。正式持久化签名发行包 `SWUCheckin-2.0.3-android.apk` 在受保护本机环境以 Rust release 剖面（禁用 `synthetic-test`）构筑并附带来源与验证报告，不由 CI debug artifact 自动冒充。
 
-APK 内保留项目许可、Rust crate 版权原文（无 Chaquopy/Python/OCR/ONNX）、NDK/LLVM 与 Maven 依赖及逐文件许可清单；当前发行与校验见 [v4.0.0](releases/v4.0.0.md)，历史说明和验收文件保留原始来源。仓库不提交 APK、私钥或密码。
+APK 内保留项目许可、Rust crate 版权原文（无 Chaquopy/Python/OCR/ONNX）、NDK/LLVM 与 Maven 依赖及逐文件许可清单；当前源码范围见 [v4.0.0](releases/v4.0.0.md)，已公开 APK 的发行与校验见 [v3.1.1](releases/v3.1.1.md)，历史说明和验收文件保留原始来源。仓库不提交 APK、私钥或密码。
 
 1. 安装后打开 **SWU 查寝**，输入校园账号和密码。
 2. 点击 **查询今日状态**。出现验证码时，输入图片中的英文字母和数字；当前验证码与同一登录会话绑定，两分钟未填写会取消。

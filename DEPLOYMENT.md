@@ -1,4 +1,4 @@
-# Linux systemd 部署（`v4.0.0` Rust 原生版 + v4 瑞数 WAF 适配）
+# Linux systemd 组件与版本指南（`v4.0.0`）
 
 macOS 手动桌面预览请参见 [macOS 指南](docs/macos-desktop.md)，Android 手动客户端请参见 [Android 指南](docs/android-client.md)；这些前端不使用本文的 systemd timer。  
 如果你想直接交给 AI Agent 完成部署、升级与探活，可直接参考 **[AI Agent 辅助部署指南](docs/agent-deployment.md)**。
@@ -6,11 +6,11 @@ macOS 手动桌面预览请参见 [macOS 指南](docs/macos-desktop.md)，Androi
 本文适用于可信的长期在线 Linux 主机（`x86_64` 或 `aarch64`，`GLIBC >= 2.28`）。程序为一次性任务，不需要常驻 Web 服务；systemd timer 在北京时间 21:10、21:29、21:45 调度，后续运行会识别已签到状态。units 设置 `AccuracySec=30s`，不承诺精确到秒；主机关机、网络异常或学校服务不可用仍可能导致漏签。
 
 > [!IMPORTANT]
-> **v3.0.0 起默认采用官方编译的 Rust 原生二进制发行包**，不再需要目标服务器安装 Python、`uv` 或虚拟环境。只使用 [matchallcode/swu-checkin](https://github.com/matchallcode/swu-checkin) 同一稳定 tag 的发行压缩包与校验清单，不要混用第三方 fork 或不同版本的单元文件。
+> 当前统一 Release 为 **v4.0.0**。本页前半部分是随 v4.0.0 发布的 Rust 原生 CLI、通知器和旧 unit 的兼容维护参考，后半部分说明 Linux 独立 v4 浏览器组件边界。两种 unit 不得同时写同一状态目录；这不是同时部署或启用的建议。只使用同一 tag 的发行包与校验清单。
 
 启用自动任务表示允许以后按时正式提交，不会每次再确认。程序优先使用学校提供的寝室坐标。学校只返回地址时，程序按校区和楼栋匹配地图结果，或使用此前验证的坐标；这些来源均不能证明本人实际位置。仅在能确保每次运行都符合学校规则时启用，不符合时提前停用。
 
-## 部署模型
+## Rust 兼容部署模型（非 Linux v4 浏览器组件）
 
 ```text
 swu-checkin.timer (21:10 / 21:29 / 21:45)
@@ -231,63 +231,17 @@ sudo swu-checkin-set-credentials --sync-notify
 
 （同日切换通知器时保留 `/var/lib/swu-checkin-notify` 与 `/var/lib/swu-checkin` 中的 `notified-*` / `notify-attempt-*` 防重标记，必要时次日再恢复通知 timer。）
 
-### v4 瑞数 WAF 适配（统一主线）
+### Linux v4 浏览器组件（v4.0.0）
 
-学校门户升级为瑞数 WAF 后，纯 `requests` 客户端可能被拦截；v4 适配器改用本机 Chromium 在无头模式完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出（自动带瑞数签名）。v4 即统一主线：`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式签到入口，状态仍写同一 `/var/lib/swu-checkin/status.json`（`0640`），通知器无需改动。
+从 v4.0.0 起，源码包含独立的 Linux 浏览器组件及 `swu-checkin-v4.service` / `swu-checkin-v4.timer`（见 [组件指南](docs/ruishu-waf.md)）。Rust CLI 和通知器仍有各自的 v4.0.0 发布资产；两种服务共享状态目录，不能并行写入。不要把启动正式业务服务称为只读验证。
 
-验收与安全契约（v4 适配器内置）：
-
-- **可信来源**：凭据交付前校验页面为 `https://` 且 host 属于 `SWUDK_TRUSTED_HOSTS`（默认 `ywtb.swu.edu.cn`、`ehallxgdt.swu.edu.cn`），非可信来源直接中止；
-- **沙箱**：Chromium 保留默认沙箱（不再 `--no-sandbox`），环境不支持沙箱时停止并报告；
-- **请假保护**：提交前读取请假记录，未知（malformed）→ `DATA_ERROR` 拒写，已同意请假 → `OnLeave`（5）不提交；
-- **单写者**：状态写入前对 `checkin.lock` 取 `flock`，已有写者时记 `ProbePending`（6）退出，不与旧版并发写同一文件；
-- **白名单日志**：日志只输出阶段、非敏感状态与耗时，不打印账号、密码、token、坐标或原始业务 body。
-
-验收分级（静态验收与实际系统操作分开）：静态验收（`ruff`、`pytest`、`systemd-analyze verify`、离线合成数据回放）不需要访问学校接口，可在本地完成；对真实系统的操作——`systemctl start swu-checkin-v4.service` 会经 `addKqInfo.do` **真实提交一次签到**——须先取得校方允许并由本人确认，未确认前只做只读检查（`systemctl status`、`journalctl`、`list-timers`）。
-
-目录与权限（P2.8，可复现部署清单）：
-
-| 路径 | 属主 / 权限 | 内容 |
-| --- | --- | --- |
-| `/opt/swu-checkin-v4/` | `root:root` `0755` | v4 venv 根目录 |
-| `/opt/swu-checkin-v4/venv/` | `root:root` `0755` | Python 3.13 venv（`bin/python`、`bin/pip`） |
-| `/opt/swu-checkin-rust-v4/ruishu.py` | `root:root` `0755` | v4 适配器（unit `WorkingDirectory`） |
-| `/opt/swu-checkin-v4/ms-playwright/` | `root:root` `0755` | Playwright Chromium，unit 设 `PLAYWRIGHT_BROWSERS_PATH` |
-| `/etc/swu-checkin/credentials.env` | `root:root` `0600` | `SWUDK_USERNAME` / `SWUDK_PASSWORD` |
-| `/var/lib/swu-checkin/` | `swu-checkin:swu-checkin` `0700` | `status.json`（`0640`）、`checkin.lock`、`notified-*` |
-| `/etc/systemd/system/swu-checkin-v4.{service,timer}` | `root:root` `0644` | unit 文件 |
-
-依赖锁定（venv freeze，2026-12-30 实测）：`playwright==1.66.1`、`opencv-python-headless==5.1.0.95`、`numpy==2.5.5`、`ddddocr==1.6.1`、`onnxruntime==1.32.0`。复现时以 `requirements-v4.txt` 锁定版本安装，避免 pip 浮动到不兼容版本：
-
-```bash
-# 1. 准备 venv（python >= 3.13），依赖版本按 venv freeze 锁定
-sudo install -d -m 0755 /opt/swu-checkin-v4
-python3.13 -m venv /opt/swu-checkin-v4/venv
-/opt/swu-checkin-v4/venv/bin/pip install -r requirements-v4.txt
-
-# 2. 放置适配器与浏览器
-sudo install -m 0755 deploy/ruishu/ruishu.py /opt/swu-checkin-rust-v4/ruishu.py
-PLAYWRIGHT_BROWSERS_PATH=/opt/swu-checkin-v4/ms-playwright \
-  /opt/swu-checkin-v4/venv/bin/python -m playwright install chromium
-
-# 3. 安装 unit 并静态验证（systemd-analyze verify 不调用业务接口）
-sudo install -m 0644 deploy/systemd/swu-checkin-v4.service /etc/systemd/system/swu-checkin-v4.service
-sudo install -m 0644 deploy/systemd/swu-checkin-v4.timer /etc/systemd/system/swu-checkin-v4.timer
-sudo systemctl daemon-reload
-systemd-analyze verify swu-checkin-v4.service swu-checkin-v4.timer
-
-# 4. 首次真实运行（须校方允许 + 本人确认：start 即经 addKqInfo.do 真实提交）
-sudo systemctl start swu-checkin-v4.service
-sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
-```
-
-v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；切换到 v4 后停用旧 `swu-checkin.timer` 即可，回滚时反向操作（恢复 `/etc/swu-checkin/*.bak-*` unit 并重新 enable 旧 timer）。`TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮拖拽的最坏耗时；适配器另有 `SWUDK_TAC_BUDGET`（默认 240 秒）总预算，`do_tac` 耗尽即记 `3` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
+校验应在独立环境中使用合成数据，不访问学校接口或凭据。若学校安全网关拒绝访问，停止自动化并使用校方认可的人工流程；实际业务操作和调度须由本人确认并符合校方要求。具体安全契约见 [安全模型](docs/security.md)。
 
 ---
 
 ## 故障排查与手动控制
 
-- 停用调度：`sudo systemctl disable --now swu-checkin.timer` / `swu-checkin-notify.timer`
+- 如已有调度，先核对 `swu-checkin.timer`、`swu-checkin-v4.timer` 和通知 timer 的真实状态；需要停用某项时按本人确认的范围处理，不同时启用两套正式服务。
 - unit 启动失败：检查 `/opt/swu-checkin-rust` symlink、二进制权限（`0755`）与 `credentials.env`（`0600 root:root`）
 - 提示运行锁：已有正式实例在运行，等待退出，不要删除活跃 `checkin.lock`
 - 更多排障见 [故障排查](docs/troubleshooting.md)，问题反馈请附版本号、状态码与脱敏日志提交至 [Issues](https://github.com/matchallcode/swu-checkin/issues)。

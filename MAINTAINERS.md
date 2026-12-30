@@ -20,7 +20,7 @@
 
 ## 版本与交付渠道
 
-- 当前源码面向 **v4.0.0** 发行系列（Rust 原生 CLI 与桌面，Android **2.0.3 / versionCode=14**），另含 v4 瑞数 WAF 适配（`deploy/ruishu/ruishu.py`，可选并行方案）；软件开发者和发行者统一为 MatchAll。仓库名、包名与原有签名身份保持连续；原始 MIT 版权与第三方署名保留。说明见 [v4.0.0](docs/releases/v4.0.0.md)。
+- 当前源码统一归属 **v4.0.0** 发行系列：Rust CLI/桌面和通知器、Linux v4 浏览器适配源码及 Android **2.0.3 / versionCode=14**。v4.0.0 源码的 Android 版本仍为 `2.0.3 / versionCode=14`。截至 2026-12-31，v4.0.0 Release 未列出 Android APK；最近已公开的同版本 APK 位于 [v3.1.1 的 Android 2.0.3 APK](https://github.com/matchallcode/swu-checkin/releases/tag/v3.1.1)。不把旧包当作 v4.0.0 新构建。 软件开发者及发行者统一为 MatchAll；仓库名、包名、签名身份和原始版权不变。见 [v4.0.0](docs/releases/v4.0.0.md)。
 - macOS 附件继续为 ad-hoc 签名、未公证预览。Windows 尚未获得 Authenticode 签名。Android CI debug 包仅供测试；正式分发使用仓库外受保护的持久签名。
 - 原生平台 Actions artifacts 保留 14 天；旧 tag 和 Release 资产不随 main 更新。各版本证据以对应来源与实际文件为准。
 

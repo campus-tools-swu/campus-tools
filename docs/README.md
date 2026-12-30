@@ -1,6 +1,6 @@
 # 文档中心
 
-文档核对日期：2026-12-30。当前最新稳定版为 Rust 原生重写正式版 **[v4.0.0](releases/v4.0.0.md)**（CAS OAuth 直连重定向登录修复与依赖安全更新版；Android **`2.0.3 / versionCode=14`**），此前 [v3.1.0](releases/v3.1.0.md) 为纯协议钉钉扫码与浏览器 Cookie 兜底版、[v3.0.1](releases/v3.0.1.md) 为 CAS Cookie `Expires` 补丁修复版、[v3.0.0](releases/v3.0.0.md) 为首个全端切换版本；末代 Python 源码与文档已归档于分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1)（[发行说明](releases/v2.4.1.md)），此前 Rust 预发布见 [rust-v2.4.1-pre.1](releases/rust-v2.4.1-pre.1.md)。`main` 当前为纯 Rust 原生工作区与轻量 Python CI/发布脚本；历史发行说明保留当时版本和验收范围，不作为新包或生产部署的证明。
+文档核对日期：2026-12-31。当前统一发行系列为 **[v4.0.0](releases/v4.0.0.md)**：Rust 原生 CLI、Windows/macOS 桌面及通知器，另有 Linux v4 浏览器适配源码。v4.0.0 源码的 Android 版本仍为 `2.0.3 / versionCode=14`。截至 2026-12-31，v4.0.0 Release 未列出 Android APK；最近已公开的同版本 APK 位于 [v3.1.1 的 Android 2.0.3 APK](https://github.com/matchallcode/swu-checkin/releases/tag/v3.1.1)。不把旧包当作 v4.0.0 新构建。 [v3.1.1](releases/v3.1.1.md) 及此前发行说明为历史记录；末代 Python 基线保留在 `archive/python-v2.4.1` 与 [v2.4.1](releases/v2.4.1.md)。历史验收仅适用于对应源码和资产。
 
 ## 用户与部署文档
 
@@ -14,7 +14,7 @@
 - [Android 运行环境验收](android-feasibility.md)：工具链、模拟器、真机、历史与当前证据
 - [Windows 旧脚本指南（已归档）](windows.md)：`v2.4.1` 历史 Python 部署脚本说明（已在 `main` 移除并归档至 `archive/python-v2.4.1`）与向 Rust 桌面版的迁移说明
 - [Linux systemd 部署](../DEPLOYMENT.md)：`v4.0.0` Rust 原生二进制部署、专用用户、timer、Telegram/邮件通知、升级与回滚
-- [瑞数 WAF 与 TAC 滑块适配（v4）](ruishu-waf.md)：Playwright + OpenCV 绕过瑞数 WAF 的 CAS 登录与 EMAP 业务请求、TAC 总时长预算（`SWUDK_TAC_BUDGET`）、`finish()` 状态写入语义、v4 unit 部署与状态通知
+- [v4 Linux 组件与安全边界](ruishu-waf.md)：独立适配源码、状态契约、离线验证及使用限制
 - [GitHub Actions](../GITHUB_ACTIONS.md)：自动拉取 `v4.0.0` Rust CLI、Secrets、多账号、邮件和延迟边界
 - [故障排查](troubleshooting.md)：状态 3/4、钉钉扫码 / `import-cookie` / 临时令牌应急、cache、运行锁与安全报告
 
@@ -23,7 +23,8 @@
 - [安全模型](security.md)：凭据、TokenStore、提交安全与日志边界
 - [OAuth 登录发现](oauth-login-discovery.md)：可信主机、redirect 与回调校验（含纯 HTTP 钉钉扫码与 CAS Cookie 交换链）
 - [维护与项目归属](../MAINTAINERS.md)
-- **[v4.0.0 正式发行说明](releases/v4.0.0.md)**：CAS OAuth 直连重定向登录修复与依赖安全更新版（Android `2.0.3 / code14`）
+- **[v4.0.0 正式发行说明](releases/v4.0.0.md)**：Linux v4 适配组件、审查修复记录与 Rust 原生发行资产
+- [v3.1.1 历史发行说明](releases/v3.1.1.md)：CAS OAuth 直连修复及最近公开 Android 2.0.3 资产
 - [v3.1.0 正式发行说明](releases/v3.1.0.md)：纯协议钉钉扫码、浏览器 Cookie 应急兜底与纯 Rust 仓库收口版（Android `2.0.2 / code13`）
 - [v3.0.1 正式发行说明](releases/v3.0.1.md)：CAS Cookie `Expires` 补丁修复版（Android `2.0.1 / code12`）
 - [v3.0.0 正式发行说明](releases/v3.0.0.md)：Rust 全平台原生正式切换与 Android `2.0.0`
@@ -36,6 +37,6 @@
 - [开发、CI 与发布](development.md)：Rust 原生工作区 + 轻量 Python 构建/发布工具结构、离线测试、质量门禁与发布流程
 - [贡献指南](../CONTRIBUTING.md)
 
-当前源码面向 **[v4.0.0](https://github.com/matchallcode/swu-checkin/releases/tag/v4.0.0)**，开发者统一为 MatchAll，交付 Windows x64（Setup/Portable）、Linux `x86_64`/`aarch64`（`no-ocr`/`with-ocr`）、Android `2.0.3`（持久签名正式 APK）与 macOS 15 双架构预览（`.app` + CLI）。实际最新公开版以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 为准。
+当前源码与最新正式发行系列为 **[v4.0.0](https://github.com/matchallcode/swu-checkin/releases/tag/v4.0.0)**，开发者为 MatchAll。已公开 Windows x64、Linux 双架构/双变体与 macOS 15 双架构预览；v4.0.0 源码的 Android 版本仍为 `2.0.3 / versionCode=14`。截至 2026-12-31，v4.0.0 Release 未列出 Android APK；最近已公开的同版本 APK 位于 [v3.1.1 的 Android 2.0.3 APK](https://github.com/matchallcode/swu-checkin/releases/tag/v3.1.1)。不把旧包当作 v4.0.0 新构建。 其他资产以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 实际列表为准。
 
 Windows 仍未获得 Authenticode 签名；macOS 为 ad-hoc 签名、未公证预览。Android 正式包使用受保护的持久密钥，CI debug 包只供测试。2026-12-04 晚间已完成主服务器 `aarch64` Rust 实跑闭环（`probe`、`21:45` 定时与 `status.json` 互通通知）；跨平台实机验收进度以发行说明和包内清单为准。部署时不要把不同版本的源码、二进制与 systemd unit 混用。

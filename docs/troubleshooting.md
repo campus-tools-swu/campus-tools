@@ -166,18 +166,14 @@ JSON 中 `code` 与进程退出码是不同概念；code 2 的英文名称为 `a
 
 本地保存失败不会改变已经返回的远端结果；CLI/桌面会给出安全提示。不要因磁盘、权限或坏状态文件导致的警告盲目重复签到。桌面定时另有 `desktop-last-run.json` 保存最近一次非敏感结果，包括 probe；它不等同于正式状态文件。
 
-## v4 瑞数 WAF 适配（Chromium 方案）排障
+## v4 Linux 组件排障
 
-v4 适配器（`deploy/ruishu/ruishu.py` + `swu-checkin-v4.service`）不走 Rust CLI，而是用本机 Chromium 完成门户登录与 EMAP 业务请求。常见现象：
+- 首先核对源码 tag、运行的 unit、实际文件版本，区分 Rust CLI 和 Linux v4 浏览器适配组件。
+- 认证挑战失败、来源异常或状态不明时停止真实操作，通过学校认可的人工流程检查；不要自动规避挑战或反复提交。
+- 状态文件未更新不能当作当前成功；查看脱敏日志、文件日期、属主与权限，仅在独立临时目录用合成数据测试状态记录。
+- 检查已有服务/调度是否重复，保留单写者原则。未经明确授权不修改服务、凭据或系统状态。
 
-- **`!! TAC never passed`（状态 3）**：TAC 滑块 12 次尝试内未通过。先确认 `/cas/check` 返回体是 `4001` 还是其他；滑块背景变化或拖动偏移异常时，检查 `ruishu.py` 的孔检测阈值与扫描范围，不要盲目连续重跑。
-- **`do_tac budget ... exhausted`（状态 3）**：`do_tac` 总时长达到 `SWUDK_TAC_BUDGET`（默认 240 秒）上限主动 break，属预算保护而非新故障；先核对上一轮是否已有 `status recorded`，再决定是否调大 `SWUDK_TAC_BUDGET` 或检查孔检测阈值。
-- **`status write failed` / `Result=failed` 但业务码正常**：`finish()` 写 `status.json` 失败（磁盘满、权限不足）时返回 `1`，让 systemd 记录失败而不是虚报成功；核对 `/var/lib/swu-checkin` 属主与 `swu-checkin` 用户写权限，以及 `SWUDK_STATUS_FILE` 是否被覆盖。
-- **`NO_JQ` 或业务 `ERR:`**：应用页 `WIS_CONFIG` 未就绪或页面未加载完。v4 会轮询最多 5 次；仍失败时手动打开 `APP_URL` 确认 CAS 跳转链是否完整，再检查 `url_app=` 日志。
-- **`getKqInfo code=...`**：应用页返回非 `0` 业务码，多为登录态或权限问题；先跑门户登录确认账号可用，再看 `url_after=` 是否落在融合门户。
-- **状态文件未更新**：v4 复用 `/var/lib/swu-checkin/status.json`；确认 `swu-checkin` 用户对 `/var/lib/swu-checkin` 有写权限（`StateDirectory=swu-checkin`），以及 `SWUDK_STATUS_FILE` 未被覆盖。
-
-完整方案与 unit 说明见 [瑞数 WAF 与 TAC 滑块适配](ruishu-waf.md)。
+详见 [v4 组件与安全边界](ruishu-waf.md)。
 
 ## GitHub Actions 延迟
 
@@ -240,7 +236,7 @@ Issue 至少包含版本或 commit SHA、系统与 Python 版本、部署方式�
 ## Android 手动客户端
 
 - 仅支持 Android 7.0 / API 24 及以上的 arm64-v8a、x86_64；32 位设备没有当前 APK 对应的原生运行库
-- 区分当前 1.1.4 / versionCode=10 的持久签名正式包和 `.feasibility` CI debug 验证；1.1.4 可从同包名、同证书的 0.1.2-preview 保持数据覆盖升级，但不是旧 debug 的覆盖升级，debug 中的账号须在正式包重输。版本/包名可在系统应用信息核对，签名和来源看该包报告；不因安装失败删除已有账号或擅自换证书
+- v4.0.0 源码的 Android 版本仍为 `2.0.3 / versionCode=14`。截至 2026-12-31，v4.0.0 Release 未列出 Android APK；最近已公开的同版本 APK 位于 [v3.1.1 的 Android 2.0.3 APK](https://github.com/matchallcode/swu-checkin/releases/tag/v3.1.1)。不把旧包当作 v4.0.0 新构建。 正式持久签名包与 `.feasibility` debug 包不同；核对应用信息、签名和资产报告，不因安装失败删除账号或换证书。
 - 人工输入验证码；账号/验证码界面禁止截图是设计保护，不应关闭保护排障
 - 应用启动不联网、不自动读取保存账号。需要显式输入，或点击“读取已保存账号”后查询；查询与只读诊断不会提交签到
 - 验证码超时、取消或切到后台后，请重新发起操作获取新的挑战，不复用旧图或旧输入。软键盘遮住按钮时向下滚动；当前修复会为键盘留出空间

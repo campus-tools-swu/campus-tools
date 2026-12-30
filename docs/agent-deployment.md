@@ -1,4 +1,4 @@
-# AI Agent 辅助部署指南（`v4.0.0` Rust 原生版）
+# AI Agent 辅助部署指南（`v4.0.0`）
 
 本指南提供可直接复制给 **Antigravity、Claude Code、Codex、OpenClaw、Cursor** 等 AI 编程/运维 Agent 的标准提示词模板。Agent 将自动完成下载核验、兼容性部署、只读探活与回滚保护，减少人工配环境与敲命令出错的风险。
 
@@ -17,7 +17,7 @@
 
 ---
 
-## 场景一：Linux 服务器全新部署 / Python → Rust `v4.0.0` 无缝升级
+## 场景一：Rust `v4.0.0` 发行包兼容维护（Linux）
 
 适用对象：长期在线 Linux 主机（`x86_64` 或 `aarch64`，systemd 调度）。复制下面整段发给你的 Agent：
 
@@ -135,20 +135,8 @@
 
 ---
 
-## 场景六：v4 瑞数 WAF 适配部署（Chromium 方案）
+## 场景六：Linux v4 组件的离线验收
 
-适用对象：门户被瑞数 WAF 拦截、Rust CLI 登录链异常或需要独立验证的 Linux 主机。v4 适配器（`deploy/ruishu/ruishu.py`）用无头 Chromium 完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出；v4 为统一主线，`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式签到入口，状态仍写同一 `/var/lib/swu-checkin/status.json`，通知器无需改动。把这段发给 Agent：
+v4.0.0 源码含独立 Linux 浏览器组件；它不是 Rust CLI，也不是所有平台的运行入口。使用 [v4 组件与安全边界](ruishu-waf.md) 区分组件和验证范围。
 
-```text
-请帮我把这台 Linux 服务器部署 swu-checkin v4 瑞数 WAF 适配（deploy/ruishu/ruishu.py + swu-checkin-v4.service）。请严格遵守以下要求与安全边界：
-
-1. 环境侦察（只读，严禁打印敏感值）：
-   - 检查 `python3.13 --version`、`/opt/swu-checkin-v4`、`/var/lib/swu-checkin`、`/etc/swu-checkin/credentials.env`（应 0600 root:root）；
-   - 确认旧 `swu-checkin.service` / `swu-checkin-v4.service` 状态，同一账号只保留一套正式调度。
-2. 准备 venv：`/opt/swu-checkin-v4/venv`（python3.13 + playwright + opencv-python-headless + numpy），放置 `ruishu.py` 到 `/opt/swu-checkin-rust-v4/`，并把 Playwright Chromium 解压到 `/opt/swu-checkin-v4/ms-playwright`（unit 已设 `PLAYWRIGHT_BROWSERS_PATH`）。
-3. 安装 `swu-checkin-v4.service` / `swu-checkin-v4.timer` 到 `/etc/systemd/system/`，`daemon-reload` 后 `systemd-analyze verify` 通过。
-4. 静态验收（不访问学校接口）：`ruff check` / `ruff format --check` / `pytest` / `systemd-analyze verify swu-checkin-v4.service swu-checkin-v4.timer` 全绿；离线合成数据回放确认状态码映射与 `finish()` 行为。
-5. 首次真实运行须先取得校方允许并由本人确认：`sudo systemctl start swu-checkin-v4.service` 即经 `addKqInfo.do` **真实提交一次签到**（不是只读）。日志应出现 TAC 通过、`getKqInfo code=0`、`status recorded: [...]`，且 `Result=success`；TAC 12 轮内未通过会记 `3`（登录失败）属正常保护，不要盲目连续重跑。
-5. 验证通过后 `sudo systemctl enable --now swu-checkin-v4.timer`（21:10 / 21:29 / 21:45 Asia/Shanghai）。
-6. 全程禁止打印 `credentials.env`、`notify.env`、token 或坐标；回滚时停用 v4 timer、恢复备份 unit 并重新 enable 旧 timer。
-```
+Agent 仅可核对版本、源码、文件权限与静态 unit 配置，使用虚构凭据和离线合成数据检查状态格式、日志脱敏、异常与单写者边界。不得调用真实学校接口、读取凭据、启动会写入真实记录的服务或启用定时提交；遇到校方认证挑战，请本人通过学校认可的流程处理。报告静态结果与未验证范围，不宣称实际签到或生产部署成功。

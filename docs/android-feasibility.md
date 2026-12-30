@@ -1,11 +1,11 @@
 # Android 运行环境与历史验收
 
 > [!NOTE]
-> 本文主要记录 `0.1.x`–`1.1.x`（Chaquopy/Python）时期的运行环境与历史验收基线；自 **`2.0.0+`（当前 `2.0.3 / versionCode=14`）起，Android 已切换为 Rust UniFFI 原生绑定**（`crates/swu-android-ffi`），当前客户端说明、16 KB 对齐构建与许可清单见 **[Android 手动客户端指南](android-client.md)** 与 **[v4.0.0 发行说明](releases/v4.0.0.md)**，旧 Python 版实现归档于 `archive/python-v2.4.1` 分支及 `v2.4.1` tag。
+> 本文主要记录 `0.1.x`–`1.1.x`（Chaquopy/Python）时期的运行环境与历史验收基线；自 **`2.0.0+`（当前 `2.0.3 / versionCode=14`）起，Android 已切换为 Rust UniFFI 原生绑定**（`crates/swu-android-ffi`），当前客户端说明、16 KB 对齐构建与许可清单见 **[Android 手动客户端指南](android-client.md)** 与 **[v4.0.0 发行说明](releases/v4.0.0.md)**，v4.0.0 源码的 Android 版本仍为 `2.0.3 / versionCode=14`。截至 2026-12-31，v4.0.0 Release 未列出 Android APK；最近已公开的同版本 APK 位于 [v3.1.1 的 Android 2.0.3 APK](https://github.com/matchallcode/swu-checkin/releases/tag/v3.1.1)。不把旧包当作 v4.0.0 新构建。 旧 Python 版实现归档于 `archive/python-v2.4.1` 分支及 `v2.4.1` tag。
 
 本文记录 Android 移植的运行环境验证和历史验收（原 `1.1.4` 阶段）：当时源码为 [1.1.4 手动客户端](android-client.md)，增加原创图标、浅深色卡片界面和可读的检测结果；沿用独立包名、持久签名非调试构建与完整许可核验。业务 UI 支持登录、人工验证码、加密账号、只读查询和确认后的手动签到。启动不会联网；环境检测页不接触账号或学校服务，公共 HTTPS 检查仅访问 `https://www.python.org/robots.txt`。
 
-0.1.0 功能版已通过 [PR #38](https://github.com/matchallcode/swu-checkin/pull/38) 合并；旧 debug 包本机/云端各 63 项及哈希见 [历史记录](android-client.md#2026-10-02-功能版验收记录)。此前 0.1.1-preview 在 API24/4 KB、API35/4 KB、API35/16 KB 模拟器各通过 20 项生产 APK 验收，共 60 项；精确包哈希、失败与重跑见 [候选验证状态](android-client.md#011-preview-候选验证状态)。0.1.2 新界面另见 [版本说明](releases/android-0.1.2-ui.md)，不沿用旧包测试数。当前正式发行说明见 [v2.4.1](releases/v2.4.1.md)，最终 APK 验收以该发布页的独立报告为准。下文四项/12 项明确属于旧环境 APK，不代表当前功能版 debug 十项或 release 九项测试。
+0.1.0 功能版已通过 [PR #38](https://github.com/matchallcode/swu-checkin/pull/38) 合并；旧 debug 包本机/云端各 63 项及哈希见 [历史记录](android-client.md#2026-10-02-功能版验收记录)。此前 0.1.1-preview 在 API24/4 KB、API35/4 KB、API35/16 KB 模拟器各通过 20 项生产 APK 验收，共 60 项；精确包哈希、失败与重跑见 [候选验证状态](android-client.md#011-preview-候选验证状态)。0.1.2 新界面另见 [版本说明](releases/android-0.1.2-ui.md)，不沿用旧包测试数。该历史阶段的正式发行说明见 [v2.4.1](releases/v2.4.1.md)，最终 APK 验收以该发布页的独立报告为准。下文四项/12 项明确属于旧环境 APK，不代表当前功能版 debug 十项或 release 九项测试。
 
 0.1.2 持久签名生产 APK 在三组官方模拟器共 60 项通过，另于 2026-10-03 在 vivo V2405A / Android 16 / API36 / arm64-v8a / 4 KB 真机共 20 项一次通过；真机还检查浅深色、大字号、密码显隐与输入法。两组验收分开记录，不使用真实学校账号；具体包身份与证据见 [0.1.2 真机验收](releases/android-0.1.2-physical-acceptance.json)。
 
@@ -88,7 +88,7 @@ vivo X200 Pro，Android 16 / API36，`arm64-v8a`，实际内存页大小 `4096`�
 
 ## 历史运行环境门槛与后续验证边界
 
-下列勾选记录属于原环境/早期客户端验证，保留其原始范围。当前 1.1.4 的发行、升级和验收以 [v2.4.1](releases/v2.4.1.md) 及最终包报告为准；不能把历史列表视为新包测试结果。
+下列勾选记录属于原环境/早期客户端验证，保留其原始范围。历史 1.1.4 的发行、升级和验收以 [v2.4.1](releases/v2.4.1.md) 及最终包报告为准；不能把历史列表视为新包测试结果。
 
 必须区分本机 Python 单元测试、APK 构建、Android 模拟器、真实设备四类证据。PR 中记录实际 commit、run 与结果；没有执行的项目保持“未验证”。
 

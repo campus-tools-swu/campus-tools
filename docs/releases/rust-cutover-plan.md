@@ -3,7 +3,7 @@
 本文档说明 `Maximora-byte/swu-checkin` 从 Python 2.4.1 / Chaquopy / PyInstaller 基线向 Rust 工作区（[PR #104](https://github.com/Maximora-byte/swu-checkin/pull/104) 合入 `7640cdc` → 预发布 [`rust-v2.4.1-pre.1`](rust-v2.4.1-pre.1.md) → 生产切换 [`v3.0.0`](v3.0.0.md)）的架构依据、实测指标对照、兼容保证、四阶段切换路线、平台回滚方案与发布治理边界。
 
 > [!IMPORTANT]
-> **Phase C 默认切换已在 [`v3.0.0`](v3.0.0.md) 落地，Phase D Python 归档与纯 Rust 主线收口及纯协议钉钉扫码 / Cookie 兜底随 [`v3.1.0`](v3.1.0.md) 完成**：`.github/workflows/release.yml` 与 `.github/workflows/checkin.yml` 已全面采用原生 Rust 流水线，当前工作区版本为 **4.0.0**（Android **2.0.3 / versionCode=14**）。
+> **Phase C 默认切换已在 [`v3.0.0`](v3.0.0.md) 落地，Phase D Python 归档与纯 Rust 主线收口及纯协议钉钉扫码 / Cookie 兜底随 [`v3.1.0`](v3.1.0.md) 完成**：`.github/workflows/release.yml` 与 `.github/workflows/checkin.yml` 已全面采用原生 Rust 流水线，当前工作区版本为 **4.0.0**（Android **2.0.3 / versionCode=14**）。v4.0.0 源码的 Android 版本仍为 `2.0.3 / versionCode=14`。截至 2026-12-31，v4.0.0 Release 未列出 Android APK；最近已公开的同版本 APK 位于 [v3.1.1 的 Android 2.0.3 APK](https://github.com/matchallcode/swu-checkin/releases/tag/v3.1.1)。不把旧包当作 v4.0.0 新构建。
 
 ---
 
@@ -114,7 +114,7 @@
   - [`.github/workflows/checkin.yml`](../../.github/workflows/checkin.yml) 已切换为下载并验证 `SHA256SUMS.txt` 后的 Rust Linux `with-ocr` CLI（当前默认 `v4.0.0`，保留 `workflow_dispatch` 与每日三时段 `schedule`）。
   - [`.github/workflows/release.yml`](../../.github/workflows/release.yml) 已切换为调用 `rust-cli.yml`、`windows-desktop-rust.yml`、`macos-desktop-rust.yml`、`android-feasibility.yml` 并经 `stage_rust_assets.py`（29 文件暂存）生成正式 Draft Release。
   - 工作区统一晋升至 `3.0.0`（Android `2.0.0 / versionCode=11`）并打上 `v3.0.0` tag；随后在 [`v3.0.1`](v3.0.1.md) 修复首次无缓存登录 `Set-Cookie: Expires` 清理问题（Android `2.0.1 / versionCode=12`），主生产服务器切换至 `v3.0.1`；[`v3.1.0`](v3.1.0.md) 进一步合入纯协议钉钉扫码与浏览器 Cookie 应急兜底（Android `2.0.2 / versionCode=13`）；当前 [`v4.0.0`](v4.0.0.md) 适配 2026-12-10 起 `uaaap.swu.edu.cn` 直接 302 完成 CAS OAuth 回调链的新行为并更新 RustSec 依赖（Android `2.0.3 / versionCode=14`）。
-  - 全部文档与 [`docs/agent-deployment.md`](../agent-deployment.md)（AI Agent 一键部署协议）已同步刷新至 `v4.0.0`。
+  - 当前入口统一指向 [v4.0.0](v4.0.0.md)，旧阶段仍保留当时的证据；Linux v4 浏览器组件是新的独立源码组件，见 [组件与安全边界](../ruishu-waf.md)。
 
 ### Phase D：Python 归档与纯 Rust 主线收口（已完成，PR `#108`）
 
