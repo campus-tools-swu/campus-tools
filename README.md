@@ -40,7 +40,7 @@
 
 - **两种形态、一个内核**：`crates/swu-core` 是共用的认证与签到协议内核（Rust）；v4 瑞数适配器（`deploy/ruishu/ruishu.py`）启动无头 Chromium 完成 CAS 登录与 TAC 滑块，进入 EMAP 应用页后经页面自身 jQuery 发出业务请求（天然带瑞数签名），避免纯 `requests` 被动态安全网关拦截；
 - **签到链路**：`getKqInfo` 读取今日任务 → 检查请假 → 构造 payload → `addKqInfo.do` 提交 → 回读学校接口确认 → 写 `/var/lib/swu-checkin/status.json`（`0640`）；
-- **单写者与锁**：正式运行对 `checkin.lock` 取 `flock`，定时与手动不并发；v4 unit `TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮最多 21 档拖拽的最坏耗时，避免 status.json 未写入即被 systemd 杀掉；
+- **单写者与锁**：正式运行对 `checkin.lock` 取 `flock`，定时与手动不并发；TAC 循环受适配器 `SWUDK_TAC_BUDGET`（默认 240 秒）约束，耗尽即记 `4` 退出；v4 unit `TimeoutStartSec=600` 在其外为页面加载与状态写入留余量，避免 status.json 未写入即被 systemd 杀掉（实跑参考见[瑞数 WAF 适配](docs/ruishu-waf.md)）；
 - **通知**：`swu-checkin-notify` 读取 `status.json` 生成固定文案的 Telegram / SMTP 汇总，沿路不触碰凭据。
 
 协议边界见[安全模型](docs/security.md)、[OAuth 登录发现](docs/oauth-login-discovery.md)与[瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)；CLI 参数与退出码见[CLI 与状态码参考](docs/cli-reference.md)。

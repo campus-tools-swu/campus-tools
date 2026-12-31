@@ -8,6 +8,8 @@ macOS 手动桌面预览请参见 [macOS 指南](docs/macos-desktop.md)，Androi
 > [!IMPORTANT]
 > **v3.0.0 起默认采用官方编译的 Rust 原生二进制发行包**，不再需要目标服务器安装 Python、`uv` 或虚拟环境。只使用 [matchallcode/swu-checkin](https://github.com/matchallcode/swu-checkin) 同一稳定 tag 的发行压缩包与校验清单，不要混用第三方 fork 或不同版本的单元文件。
 
+> **两条部署线**：本仓库有两条运行线——**Rust 协议线**（`swu-checkin.service`，纯 Rust 客户端，无需 Python）与 **v4 瑞数适配线**（`swu-checkin-v4.service`，无头 Chromium 完成 CAS 登录与 TAC 滑块，需 Python ≥ 3.13 venv + `ruishu.py`）。门户被瑞数动态安全拦截（裸 `requests` 返回 403/412）时用 v4 线；直连可成功时两者皆可。两条线共用同一份 `/var/lib/swu-checkin/status.json`、`checkin.lock` 与 `/etc/swu-checkin/credentials.env`，同一账号只启用其中一条正式 timer。v4 线的 venv、`ruishu.py` 与 unit 可由 [`deploy/ruishu/install-v4-server.sh`](deploy/ruishu/install-v4-server.sh) 一次装齐，详见下文「v4 瑞数 WAF 适配（统一主线）」。
+
 启用自动任务表示允许以后按时正式提交，不会每次再确认。程序优先使用学校提供的寝室坐标。学校只返回地址时，程序按校区和楼栋匹配地图结果，或使用此前验证的坐标；这些来源均不能证明本人实际位置。仅在能确保每次运行都符合学校规则时启用，不符合时提前停用。
 
 ## 部署模型
@@ -240,6 +242,8 @@ sudo swu-checkin-set-credentials --sync-notify
 
 ### v4 瑞数 WAF 适配（统一主线）
 
+一条命令装齐 v4 线：`sudo bash deploy/ruishu/install-v4-server.sh`（tag 默认 `v4.0.0`，variant 默认 `with-ocr`；`SWU_PY=/path/to/python` 可指定 ≥ 3.13 的解释器）。脚本校验并解压 Rust 发行包、按 `requirements-v4.txt` 建 `/opt/swu-checkin-v4/venv`、放置 `/opt/swu-checkin-rust-v4/ruishu.py`、拉取 Playwright Chromium、安装 `swu-checkin-v4.{service,timer}` 并 `systemd-analyze verify`；**不自动 `enable` timer**——首次 `start` 即经 `addKqInfo.do` 真实提交，须本人确认后再启用。下方 bash 块为脚本的手动等价步骤，供验收与排错对照：
+
 学校门户升级为瑞数 WAF 后，纯 `requests` 客户端可能被拦截；v4 适配器改用本机 Chromium 在无头模式完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出（自动带瑞数签名）。v4 即统一主线：`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式签到入口，状态仍写同一 `/var/lib/swu-checkin/status.json`（`0640`），通知器无需改动。
 
 验收与安全契约（v4 适配器内置）：
@@ -288,7 +292,7 @@ sudo systemctl start swu-checkin-v4.service
 sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
 ```
 
-v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；切换到 v4 后停用旧 `swu-checkin.timer` 即可，回滚时反向操作（恢复 `/etc/swu-checkin/*.bak-*` unit 并重新 enable 旧 timer）。`TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮拖拽的最坏耗时；适配器另有 `SWUDK_TAC_BUDGET`（默认 240 秒）总预算，`do_tac` 耗尽即记 `3` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
+v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；切换到 v4 后停用旧 `swu-checkin.timer` 即可，回滚时反向操作（恢复 `/etc/swu-checkin/*.bak-*` unit 并重新 enable 旧 timer）。`TimeoutStartSec=600` 为页面加载与状态写入留余量；TAC 循环另受适配器 `SWUDK_TAC_BUDGET`（默认 240 秒）约束，`do_tac` 耗尽即记 `4` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 
 ---
 
