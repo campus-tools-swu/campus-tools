@@ -56,6 +56,9 @@ def test_timers_use_explicit_shanghai_schedule_without_late_catchup():
     assert "OnCalendar=*-*-* 21:45:00 Asia/Shanghai" in timer
     assert "Persistent=false" in timer
     assert "Asia/Shanghai" in notify_timer
+    # 通知每天只发一次，必须落在最后一轮尝试与学校 23:30 截止之后，
+    # 否则会把「尚未签到」当成当日结论发出去。
+    assert "OnCalendar=*-*-* 23:35:00 Asia/Shanghai" in notify_timer
     assert "Persistent=false" in notify_timer
 
 
@@ -119,12 +122,20 @@ def test_v4_units_are_hardened_and_notifier_compatible():
     assert "TimeoutStartSec=600" in unit
 
 
+# 学校窗口 21:00–23:30（getKqInfo 的 CONFIG_INFO.DKKSSJ / DKJSSJ）。后两档只是滑块
+# 失败时的兜底：当天一旦记成成功终态，适配器会直接跳过后续时点。改时点必须同时改
+# DEPLOYMENT.md 与 docs/ruishu-waf.md，否则 unit 与文档会悄悄漂移。
+V4_SLOTS = ("21:10", "21:29", "21:45", "22:30", "23:00")
+
+
 def test_v4_timer_keeps_existing_shanghai_schedule():
     timer = _read("deploy/systemd/swu-checkin-v4.timer")
 
-    assert timer.count("Asia/Shanghai") == 3
-    assert "OnCalendar=*-*-* 21:10:00 Asia/Shanghai" in timer
-    assert "OnCalendar=*-*-* 21:29:00 Asia/Shanghai" in timer
-    assert "OnCalendar=*-*-* 21:45:00 Asia/Shanghai" in timer
+    assert timer.count("Asia/Shanghai") == len(V4_SLOTS)
+    for slot in V4_SLOTS:
+        assert f"OnCalendar=*-*-* {slot}:00 Asia/Shanghai" in timer
+    for slot in V4_SLOTS:
+        hour, minute = (int(part) for part in slot.split(":"))
+        assert 21 * 60 <= hour * 60 + minute <= 23 * 60 + 30, f"{slot} 落在学校窗口之外"
     assert "Persistent=false" in timer
     assert "Unit=swu-checkin-v4.service" in timer
