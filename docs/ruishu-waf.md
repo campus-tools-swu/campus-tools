@@ -1,6 +1,6 @@
 # 瑞数 WAF 与 TAC 滑块适配（v4）
 
-本页说明 `swu-checkin` 的 **v4 瑞数 WAF 适配方案**：用本机 Chromium 在无头模式下完成 CAS 登录（含 TAC 滑块）、进入 EMAP 应用页，再通过页面自身的 jQuery 提交业务请求，从而绕过瑞数 WAF 对裸 `requests` 的拦截。
+本页说明 `swu-checkin` 的 **v4 瑞数 WAF 适配方案**：用本机 Chromium 在无头模式下完成 CAS 登录（含 TAC 滑块）、进入学工应用页，再通过页面上下文里的 XHR 提交业务请求，从而绕过瑞数 WAF 对裸 `requests` 的拦截。
 
 ## 背景
 
@@ -10,10 +10,33 @@
 
 ## 适配思路
 
-1. **真浏览器跑 WAF**：Playwright 启动 Chromium，先访问门户触发瑞数 JS 注入，让页面自己完成环境校验与签名；后续业务 XHR 全部通过页面上下文里的 `$.ajax` 发出，天然带上瑞数签名。
-2. **TAC 滑块自动识别**：读取 `tianai-captcha-slider-bg-img` 背景图，用 OpenCV 在 HSV 空间定位孔（`S<45 & V>130 & V<208`、形态学开运算、连通域筛选），把孔质心换算为拖拽距离，逐档微调直到 `/cas/check` 返回 token；失败自动重开滑块重试。
+1. **真浏览器跑 WAF**：Playwright 启动 Chromium，先访问门户触发瑞数 JS 注入，让页面自己完成环境校验与签名；后续业务 XHR 全部在页面上下文里发出（实测 `fetch` 与 `XMLHttpRequest` 都会被 hook 追加签名），天然带上瑞数签名。
+2. **TAC 滑块自动识别**：读取 `tianai-captcha-slider-bg-img` 背景图，用 OpenCV 在 HSV 空间定位孔——严格档 `S<45 & V>130 & V<208`，检不到时退到宽松档 `S<70 & V>100 & V<225`（形态学开运算 + 连通域筛选）——再按**实测缩放比** `bg.clientWidth / bg.naturalWidth` 把孔质心换算成 CSS 拖拽距离。**每张图片只提交一次**，失败立即 `openSliderImage_()` 换图重来，轨迹用缓出曲线 + 纵向抖动 + 过冲回补：tianai 在提交被拒后会自行换图，旧的「同一张图 ±40 px 扫 21 档」其实一直在拿过期坐标连打。
 3. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
-4. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，外层循环（最多 12 轮）与内层拖拽扫描都会检查 `SWUDK_TAC_BUDGET`（默认 240 秒，环境变量可覆盖）；预算耗尽即 break 返回 `False`，由 `main()` 记 `3`（登录失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
+4. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
+5. **已成功即跳过**：五个时点里任一记成成功终态（`1`/`2`/`5`）后，后续时点读到当日已有成功记录就直接退出 0，不再重复登录学校接口；`SWUDK_SKIP_IF_DONE=0` 可关掉该兜底。
+
+## 接口契约（2026-12-31 实测）
+
+学校于 **2026-12-28** 把查寝打卡从 `of.swu.edu.cn` 迁到 **学工平台** `ehallxgdt.swu.edu.cn`，适配器据此对齐：
+
+| 项目 | 实测结论 |
+| --- | --- |
+| 控制器 | `…/xsfwdt/sys/swmcqdkappswu/**MobileJrqdController**/` |
+| 方法与请求体 | **POST**，`Content-Type: application/x-www-form-urlencoded;charset=UTF-8`，body 为单一字段 `data=<urlencode(JSON)>`（查询即 `data={}`） |
+| `getKqInfo.do` | `{"code":"0","msg":"成功","data":{…}}`；`data` 含 `CONFIG_INFO`（`DKKSSJ`/`DKJSSJ`/`IN_TIME`/`TXSJ`）、`DD_LIST`（`DDDM`/`QDDD`/`JDZB`/`WDZB`/`YXFW`）、`QD_INFO`（`HAS_QD`/`DKRQ`/`DKSJ`） |
+| `addKqInfo.do` | `data={"DDDM":…,"QDDZ":…,"JDZB":…,"WDZB":…}`，取值来自 `DD_LIST[0]`；列表里地址字段叫 `QDDD`，提交时写成 `QDDZ` |
+| 成功判定 | `code == "0"` **且**复查 `getKqInfo` 读到 `HAS_QD == "1"`，才记 `1`（签到成功） |
+| 今日已签到 | 查询即 `HAS_QD == "1"`，或提交被拒 `code="#E101080000000"`（msg 含「不可重复打卡」）→ 记 `2` |
+| 时段 | `21:00–23:30`；`IN_TIME` 带缓冲（截止后短时间内实测仍为 `1`），故只作前置拦截，不当权威 |
+| 已退役接口 | 旧网关 `cqtj/getTransitionByToday` 恒返回空 `records`，Rust 核心 `probe` 走的是它，其“今日无签到记录”不代表学工平台结论 |
+| 请假接口 | 仍请求 `fighter-baida/api/xsqjxj/listSelfLeaveData`，在学工域下 **404** → 请假保护降级为「未知即跳过」，日志标 `leave protection skipped` |
+
+> [!WARNING]
+> 迁移前适配器请求的是 `…/swmcqdkappswu/controller/…`（错误路径）且用 GET 不带 body，拿到的是 2262 字节 HTML 外壳；当时只打印 `len(res)` 不解析响应，于是每晚都把“没提交上去”记成 `签到成功`。
+
+> [!NOTE]
+> 滑块实测：背景图 `naturalWidth=600`、显示宽 300（`dpr=1`），缩放比恰为 0.5；按测量值一次拖到位并配拟人轨迹时，单张图片一次提交即返回 `code=200` 的通过响应，整轮 23.8 秒。作为对照，旧的“同图 21 档扫描”在 225 次提交里只命中 6 次（2.7 %），且有 58 % 的尝试连孔都没检出。
 
 ## 部署
 
@@ -61,28 +84,29 @@ sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
 > [!NOTE]
 > `swu-checkin-v4.service` 是正式提交服务：`start` 即调用 `addKqInfo.do` 真实签到，因此首次运行须取得校方允许并由本人确认。验收分级：静态验收（`ruff`、`pytest`、`systemd-analyze verify`、离线合成数据回放）不访问学校接口，可先行完成；真实系统操作单独确认后再执行。
 
-unit 要点：专用 `swu-checkin` 用户、`ProtectSystem=strict`、`ProtectHome=read-only`、`ReadWritePaths=/var/lib/swu-checkin`、`TimeoutStartSec=600`（TAC 最多 12 轮、每轮最多 21 档拖拽，最坏约 6–7 分钟，留足余量避免被 systemd 提前杀掉导致 status.json 不更新）；凭据仍读 `0600 root:root` 的 `/etc/swu-checkin/credentials.env`（`SWUDK_USERNAME` / `SWUDK_PASSWORD`），不要把账号写进 unit。
+unit 要点：专用 `swu-checkin` 用户、`ProtectSystem=strict`、`ProtectHome=read-only`、`ReadWritePaths=/var/lib/swu-checkin`、`TimeoutStartSec=600`（TAC 最多 15 轮换图、每轮一次拖拽，受 `SWUDK_TAC_BUDGET` 240 s 约束，留足余量避免被 systemd 提前杀掉导致 `status.json` 不更新）；凭据仍读 `0600 root:root` 的 `/etc/swu-checkin/credentials.env`（`SWUDK_USERNAME` / `SWUDK_PASSWORD`），不要把账号写进 unit。
 
 安全契约（v4 适配器内置）：
 
 - **可信来源**：凭据交付前校验页面为 `https://` 且 host 属于 `SWUDK_TRUSTED_HOSTS`（默认 `ywtb.swu.edu.cn`、`ehallxgdt.swu.edu.cn`），非可信来源直接中止；
 - **沙箱**：Chromium 保留默认沙箱（不再 `--no-sandbox`），环境不支持沙箱时停止并报告；
-- **请假保护**：提交前读取请假记录，未知（malformed）→ `DATA_ERROR` 拒写，已同意请假 → `OnLeave`（5）不提交；
+- **请假保护**：提交前读取请假记录，未知（malformed）→ `DATA_ERROR` 拒写，已同意请假 → `OnLeave`（5）不提交；该接口在学工域下 404，此时降级为「未知即跳过」并写日志，不阻断签到；
 - **单写者**：状态写入前对 `checkin.lock` 取 `flock`，已有写者时记 `ProbePending`（6）退出，不与旧版并发写同一文件；
 - **白名单日志**：日志只输出阶段、非敏感状态与耗时，不打印账号、密码、token、坐标或原始业务 body。
 
-退出码与状态写入：所有终态统一经 `finish(code, message, rc)` —— 先写 `status.json` 再返回进程退出码；`record_status` 失败（磁盘满、权限不足等）时 `finish` 返回 `1`，使 systemd 的 `Result` / `ExecMainStatus` 能反映“状态未写入”的失败，避免当天记录陈旧却显示成功。TAC 总时长预算 `SWUDK_TAC_BUDGET`（默认 240 秒）限制 `do_tac`，耗尽即 break 返回 `False`，由 `main()` 记 `3`（登录失败）退出，交给 timer 下一轮重试。
+退出码与状态写入：所有终态统一经 `finish(code, message, rc)` —— 先写 `status.json` 再返回进程退出码；`record_status` 失败（磁盘满、权限不足等）时 `finish` 返回 `1`，使 systemd 的 `Result` / `ExecMainStatus` 能反映“状态未写入”的失败，避免当天记录陈旧却显示成功。TAC 总时长预算 `SWUDK_TAC_BUDGET`（默认 240 秒）限制 `do_tac`，耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败）退出，交给后续时点重试；`今日已打卡`（2）与 `不在打卡时段`（0）都返回退出码 0，不把正常情形标成 unit 失败。
 
-实跑参考（2026-12-30，aarch64 主服务器）：TAC 第 4 轮通过（`D=107`）→ 融合门户落地 → `getKqInfo` 返回 `code=0`、`HAS_QD:"1"` → `status recorded: [2] 已签到`，`Result=success`。
+实跑参考（2027-01-01 00:02，aarch64 主服务器）：滑块第 8 张图通过（`code=200`，用时约 50 秒）→ 落地学工应用页；随后首个 `getKqInfo` 撞上 `http=0`（CAS 跳转后页面尚未落稳），因此本改动给查询加了「等待 + 必要时重进应用」最多三次。对照此前的 `getKqInfo ok len=2262`：那只是 HTML 外壳的长度，与平台是否记录无关，判断一律以 `code` 与 `HAS_QD` 为准。
 
 ## 状态与通知
 
-- 业务状态码与 Rust `CheckinStatus` 一致：`0` 今日无签到记录、`1` 签到成功、`2` 已签到、`3` 登录失败、`4` 网络错误或数据异常；`successful` 为 `true` 表示当天出现过成功终态（`1`/`2`）。
+- 业务状态码与 Rust `CheckinStatus` 一致：`0` 今日无签到记录（也用于「不在打卡时段」）、`1` 签到成功、`2` 已签到、`3` 登录失败、`4` 网络错误或数据异常、`5` 请假中；`successful` 为 `true` 表示当天出现过成功终态（`1`/`2`/`5`）。
 - 通知器沿用 `swu-checkin-notify`：读取 `status.json` 生成固定文案，v4 不需要单独的通知改动。
-- 定时策略：`21:10 / 21:29 / 21:45`（Asia/Shanghai），`Persistent=false`，错过不补跑。
+- 定时策略：`21:10 / 21:29 / 21:45 / 22:30 / 23:00`（Asia/Shanghai，学校窗口 21:00–23:30），`Persistent=false`，错过不补跑；`swu-checkin-notify.timer` 移到 `23:35`，在最后一轮尝试与学校截止之后再汇总当日结论（每日只发一次）。
 
 ## 已知边界
 
-- TAC 滑块识别基于图像特征，成功率受背景与光照影响；12 次尝试内未通过会记 `3`（登录失败）并由 timer 下一轮重试。
-- 瑞数签名机制或页面 DOM 变化时，需同步更新 `ruishu.py`；业务接口路径以应用页 `WIS_CONFIG.ROOT_PATH` 为准，不要硬编码。
+- TAC 滑块识别基于图像特征，成功率受背景与光照影响；`SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图未通过会记 `4`（滑块校验失败），由后续时点重试。
+- 瑞数签名机制或页面 DOM 变化时，需同步更新 `ruishu.py`；业务接口路径以本节「接口契约」为准，学校改版后先只读探测 `getKqInfo` 再改提交。
 - 本方案依赖本地 Chromium，资源占用高于纯 Rust CLI；单机运行即可，不需要并发多开。
+- 更彻底的方案是登录阶段直接走 HTTP（`idm` 图形码 + `strEnc` 拿 ticket，浏览器只用于业务 XHR），滑块可以完全消失；尚未落地，作为后续项跟进。

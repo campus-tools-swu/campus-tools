@@ -2,7 +2,9 @@
 Description=Send the final SWU check-in result each evening
 
 [Timer]
-OnCalendar=*-*-* 21:50:00 Asia/Shanghai
+# 23:35：在最后一轮尝试（23:00）与学校 23:30 截止之后汇总，避免把"尚未签到"当成当日结论。
+# 每日只发一次（notified-<date> 守卫），因此这一时点必须落在结论稳定之后。
+OnCalendar=*-*-* 23:35:00 Asia/Shanghai
 AccuracySec=30s
 RandomizedDelaySec=0
 Persistent=false
