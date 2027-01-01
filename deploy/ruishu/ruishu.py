@@ -22,6 +22,7 @@ Env: SWUDK_USERNAME / SWUDK_PASSWORD (or read from /etc/swu-checkin/credentials.
      SWUDK_TAC_BUDGET (seconds shared by every slider attempt, default 240)
      SWUDK_TAC_MAX_ATTEMPTS (captcha reloads per run, default 15)
      SWUDK_TAC_CHECK_WAIT (seconds to wait for the TAC check response, default 8)
+     SWUDK_TAC_TM_MIN_SCORE (min matchTemplate score to trust the template, default 0.35)
 """
 
 from __future__ import annotations
@@ -77,6 +78,18 @@ TAC_CHECK_WAIT = float(os.environ.get("SWUDK_TAC_CHECK_WAIT", "8"))
 # D=26.8 three times).  Stepping the target away from the identical distance turns
 # those attempts into new information instead of duplicates.
 REPEAT_STEPS = (5.0, -5.0, 10.0, -10.0, 15.0)
+# TAC 官方校验器只接受 oriPercentage ± DEFAULT_TOLERANT(0.02) —— 按 250 px 行程算
+# 就是 ±5 px。色域掩膜给出的是连通域质心，在学校那批图上常偏 5–15 px，量级刚好
+# 卡在容错窗边缘，所以补一条模板匹配（社区与 ddddocr slide_match 的同一路线）作为
+# 首选估计；阈值低到几乎不会否决它，真正的把关靠日志里两个估计的偏差。
+TAC_TM_MIN_SCORE = float(os.environ.get("SWUDK_TAC_TM_MIN_SCORE", "0.35"))
+# How far the two independent estimates may disagree (background pixels) before the
+# picture counts as unreadable.  The shipped artwork renders at half scale, so 12
+# background px is about the 2 % tolerance TAC itself allows.  A synthetic fixture
+# proved the need: darkening the hole moved the template peak 100 px away (score
+# 0.52 at the true spot, 0.735 somewhere else), so a single estimate must not be
+# allowed to spend a submission on its own.
+TAC_AGREE_PX = float(os.environ.get("SWUDK_TAC_AGREE_PX", "12"))
 
 # Trusted page origins for credential handoff and business calls (P1.1).
 # The portal must be reached over HTTPS on a trusted host before any credential
@@ -181,6 +194,61 @@ def find_hole(bg_src: str) -> tuple[float, float] | None:
     return None
 
 
+def find_hole_template(bg_src: str, piece_src: str) -> tuple[float, float, float] | None:
+    """Locate the hole by matching the slider piece against the background.
+
+    Same route the community settled on (and what ``ddddocr.slide_match`` does):
+    Canny both images, one ``matchTemplate(TM_CCOEFF_NORMED)``, read the peak of
+    ``minMaxLoc``.  Edges are compared rather than colours, so the school's gradients
+    and noise do not move the peak the way they move a colour mask.  The score is
+    returned on purpose — ddddocr throws it away, and we need it: TAC only accepts
+    ``oriPercentage ± 0.02``, so a weak peak should cost a picture reload, not a
+    submission.  Returns the hole centre in background pixels plus the score.
+    """
+    import cv2
+    import numpy as np
+
+    def decode(src: str):
+        # b64decode is lenient (it drops bad characters), so an empty buffer can
+        # still reach imdecode — and imdecode *raises* on empty input.
+        try:
+            raw = base64.b64decode(src.split(",", 1)[1])
+            return cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        except Exception:
+            return None
+
+    bg = decode(bg_src) if isinstance(bg_src, str) else None
+    piece = decode(piece_src) if isinstance(piece_src, str) else None
+    if bg is None or piece is None:
+        return None
+    bg_edge = cv2.Canny(cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY), 100, 200)
+    piece_edge = cv2.Canny(cv2.cvtColor(piece, cv2.COLOR_BGR2GRAY), 100, 200)
+    ph, pw = piece_edge.shape[:2]
+    if ph < 8 or pw < 8 or ph >= bg_edge.shape[0] or pw >= bg_edge.shape[1]:
+        return None
+    res = cv2.matchTemplate(bg_edge, piece_edge, cv2.TM_CCOEFF_NORMED)
+    _min_val, max_val, _min_loc, max_loc = cv2.minMaxLoc(res)
+    return (max_loc[0] + pw / 2.0, max_loc[1] + ph / 2.0, float(max_val))
+
+
+JS_TAC_PIECE_SRC = """() => {
+    // The slider piece, not the background: tianai renders it as
+    // #tianai-captcha-slider-move-img, older builds only give a generic <img>.
+    // Picking the first <img> would pick the background back and template matching
+    // would then score 1.0 at x=0, which is worse than no estimate at all.
+    const bg = document.getElementById('tianai-captcha-slider-bg-img');
+    const imgs = Array.from(document.querySelectorAll('img')).filter(
+        (el) => el !== bg && el.src && el.naturalWidth > 4
+    );
+    if (!imgs.length) return null;
+    if (bg && bg.naturalWidth) {
+        const smaller = imgs.filter((el) => el.naturalWidth < bg.naturalWidth);
+        if (smaller.length) return smaller[0].src;
+    }
+    return imgs[0].src;
+}"""
+
+
 JS_TAC_GEOMETRY = """() => {
     const bg = document.getElementById('tianai-captcha-slider-bg-img');
     const btn = document.getElementById('tianai-captcha-slider-move-btn');
@@ -272,10 +340,33 @@ def do_tac(pg) -> bool:
             "() => { const b = document.getElementById('tianai-captcha-slider-bg-img'); return b ? b.src : null; }"
         )
         hole = find_hole(src) if src else None
-        if not geo or not hole:
+        piece = pg.evaluate(JS_TAC_PIECE_SRC)
+        tm = find_hole_template(src, piece) if src and piece else None
+        last_chance = attempt == TAC_MAX_ATTEMPTS
+        if not geo or not (hole or tm):
             reloads += 1
             log(f"tac attempt={attempt} hole=None reloads={reloads}")
             continue
+        # 两个独立估计（色域掩膜 + 模板匹配）一致的读数才值得花一次提交：TAC 只接受
+        # oriPercentage ± 0.02，任一路偏 10 px 就是一次白提交；不一致只损失一次换图。
+        # 最后一次机会无条件拖，避免出现「整轮一次都没拖」的空转。
+        est = "mask"
+        delta = None
+        if tm is not None and hole is not None:
+            delta = abs(tm[0] - hole[0])
+            if delta <= TAC_AGREE_PX and tm[2] >= TAC_TM_MIN_SCORE:
+                est = "tm"
+            elif not last_chance:
+                log(
+                    f"tac attempt={attempt} disagree={delta:.1f} "
+                    f"tm={tm[0]:.1f}/{tm[2]:.2f} mask={hole[0]:.1f} — 换图，不提交"
+                )
+                reloads += 1
+                continue
+        elif tm is not None:
+            est = "tm"
+        if est == "tm":
+            hole = (tm[0], tm[1])
         dest = slider_drag_distance(hole[0], float(geo.get("nw") or 0), float(geo["bg"]["w"]))
         if dest is None:
             dest = hole[0] * 0.5  # documented fallback: the artwork renders at half scale
@@ -293,7 +384,12 @@ def do_tac(pg) -> bool:
         CHECK.clear()
         drag_slider(pg, geo["btn"], dest, rng)
         body = wait_tac_result(pg, timeout_s=TAC_CHECK_WAIT)
-        log(f"tac attempt={attempt} D={dest:.1f} bg={bg}{' repeat' if repeats else ''} check={body[:110]}")
+        tm_part = f"{tm[0]:.1f}/{tm[2]:.2f}" if tm else "None"
+        delta_part = f" delta={delta:.1f}" if delta is not None else ""
+        log(
+            f"tac attempt={attempt} D={dest:.1f} est={est}{delta_part} tm={tm_part} "
+            f"bg={bg}{' repeat' if repeats else ''} check={body[:110]}"
+        )
         if tac_ok(body):
             log(f"TAC SUCCESS D={dest:.1f}")
             return True

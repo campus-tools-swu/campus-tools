@@ -11,11 +11,12 @@
 ## 适配思路
 
 1. **真浏览器跑 WAF**：Playwright 启动 Chromium，先访问门户触发瑞数 JS 注入，让页面自己完成环境校验与签名；后续业务 XHR 全部在页面上下文里发出（实测 `fetch` 与 `XMLHttpRequest` 都会被 hook 追加签名），天然带上瑞数签名。
-2. **TAC 滑块自动识别**：读取 `tianai-captcha-slider-bg-img` 背景图，用 OpenCV 在 HSV 空间定位孔——严格档 `S<45 & V>130 & V<208`，检不到时退到宽松档 `S<70 & V>100 & V<225`（形态学开运算 + 连通域筛选）——再按**实测缩放比** `bg.clientWidth / bg.naturalWidth` 把孔质心换算成 CSS 拖拽距离。**每张图片只提交一次**，失败立即 `openSliderImage_()` 换图重来，轨迹用缓出曲线 + 纵向抖动 + 过冲回补：tianai 在提交被拒后会自行换图，旧的「同一张图 ±40 px 扫 21 档」其实一直在拿过期坐标连打。
-3. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
-4. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
-5. **抓不到响应不算被拒**：拖完之后等 `/cas/check` 的窗口是 `SWUDK_TAC_CHECK_WAIT`（默认 8 秒，抓到就立刻返回）。2027-01-01 的 15 连败里有 10 次是**空捕获**——4 秒窗口等不到响应，看起来和被拒一模一样；同一晚还出现四次**距离完全相同**的尝试（`D=106.2` 三次、`D=26.8` 三次），因为 `openSliderImage_()` 有时把同一张图换回来。适配器现在按背景 data URL 的哈希认图，换回旧图就把目标点按 5/−5/10/−10/15 像素错开，日志里多带 `bg=<hash>` 与 `repeat` 便于事后核对。
-6. **已成功即跳过**：五个时点里任一记成成功终态（`1`/`2`/`5`）后，后续时点读到当日已有成功记录就直接退出 0，不再重复登录学校接口；`SWUDK_SKIP_IF_DONE=0` 可关掉该兜底。
+2. **TAC 滑块自动识别**：读取 `tianai-captcha-slider-bg-img` 背景图，用 OpenCV 在 HSV 空间定位孔——严格档 `S<45 & V>130 & V<208`，检不到时退到宽松档 `S<70 & V>100 & V<225`（形态学开运算 + 连通域筛选）——再按**实测缩放比** `bg.clientWidth / bg.naturalWidth` 把孔质心换算成 CSS 拖拽距离。**每张图片只提交一次**，失败立即 `openSliderImage_()` 换图重来，轨迹用缓出曲线 + 纵向抖动 + 过冲回补：tianai 在提交被拒后会自行换图，旧的「同一张图 ±40 px 扫 21 档」其实一直在拿过期坐标连打（孔位现在有两路估计，见第 3 条）。
+3. **两路估计 + 一致门控**：TAC 官方校验器只接受 `oriPercentage ± DEFAULT_TOLERANT(0.02)`（按 250 px 行程算约 **±5 px**），单个估计的偏差就够吃掉容错窗。适配器因此同时算**色域掩膜质心**与**模板匹配**（`#tianai-captcha-slider-move-img` 对背景做 `Canny` + `TM_CCOEFF_NORMED`，即 `ddddocr.slide_match` 的路线）：两者相差 ≤ `SWUDK_TAC_AGREE_PX`（默认 12 背景像素）才提交并采用模板值；**相差过大就换图不提交**（换图比白提交便宜）。为什么必须两路：夹具实测把缺口压暗后，模板峰值能从真值跑掉 100 px，而它的分数仍高于阈值——只看分数拦不住。最后一次机会无条件拖（沿用掩膜口径），不会出现整轮零提交。
+4. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
+5. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
+6. **抓不到响应不算被拒**：拖完之后等 `/cas/check` 的窗口是 `SWUDK_TAC_CHECK_WAIT`（默认 8 秒，抓到就立刻返回）。2027-01-01 的 15 连败里有 10 次是**空捕获**——4 秒窗口等不到响应，看起来和被拒一模一样；同一晚还出现四次**距离完全相同**的尝试（`D=106.2` 三次、`D=26.8` 三次），因为 `openSliderImage_()` 有时把同一张图换回来。适配器现在按背景 data URL 的哈希认图，换回旧图就把目标点按 5/−5/10/−10/15 像素错开，日志里多带 `bg=<hash>` 与 `repeat` 便于事后核对。
+7. **已成功即跳过**：五个时点里任一记成成功终态（`1`/`2`/`5`）后，后续时点读到当日已有成功记录就直接退出 0，不再重复登录学校接口；`SWUDK_SKIP_IF_DONE=0` 可关掉该兜底。
 
 ## 接口契约（2026-12-31 实测）
 
