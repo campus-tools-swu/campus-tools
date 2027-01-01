@@ -439,3 +439,48 @@ def test_get_kq_info_gives_up_after_three_tries() -> None:
     resp = module.get_kq_info(page)
     assert module.api_ok(resp) is False
     assert page.calls == 3
+
+
+class _SettlePage:
+    """Answers with `HAS_QD="0"` for the first *lag* reads, then `"1"`."""
+
+    def __init__(self, lag: int) -> None:
+        self.lag = lag
+        self.calls = 0
+        self.waits = 0
+
+    def evaluate(self, script: str, arg=None):  # noqa: ANN001
+        self.calls += 1
+        signed = "1" if self.calls > self.lag else "0"
+        return {
+            "status": 200,
+            "body": json.dumps(
+                {"code": "0", "msg": "成功", "data": {"QD_INFO": {"HAS_QD": signed}}},
+                ensure_ascii=False,
+            ),
+        }
+
+    def wait_for_timeout(self, ms: int) -> None:
+        self.waits += 1
+
+
+def test_verify_submission_returns_immediately_when_the_record_is_there() -> None:
+    module = _load_adapter()
+    page = _SettlePage(lag=0)
+    assert module.has_checked_in(module.verify_submission(page, tries=3, settle_ms=10)) is True
+    assert (page.calls, page.waits) == (1, 0)
+
+
+def test_verify_submission_waits_for_a_lagging_record() -> None:
+    """`code="0"` with HAS_QD=0 is still settling, not a failed night."""
+    module = _load_adapter()
+    page = _SettlePage(lag=2)
+    assert module.has_checked_in(module.verify_submission(page, tries=3, settle_ms=10)) is True
+    assert (page.calls, page.waits) == (3, 2)
+
+
+def test_verify_submission_stops_after_the_retry_budget() -> None:
+    module = _load_adapter()
+    page = _SettlePage(lag=99)
+    assert module.has_checked_in(module.verify_submission(page, tries=3, settle_ms=10)) is False
+    assert (page.calls, page.waits) == (3, 2)

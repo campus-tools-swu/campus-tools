@@ -26,7 +26,8 @@
 | 方法与请求体 | **POST**，`Content-Type: application/x-www-form-urlencoded;charset=UTF-8`，body 为单一字段 `data=<urlencode(JSON)>`（查询即 `data={}`） |
 | `getKqInfo.do` | `{"code":"0","msg":"成功","data":{…}}`；`data` 含 `CONFIG_INFO`（`DKKSSJ`/`DKJSSJ`/`IN_TIME`/`TXSJ`）、`DD_LIST`（`DDDM`/`QDDD`/`JDZB`/`WDZB`/`YXFW`）、`QD_INFO`（`HAS_QD`/`DKRQ`/`DKSJ`） |
 | `addKqInfo.do` | `data={"DDDM":…,"QDDZ":…,"JDZB":…,"WDZB":…}`，取值来自 `DD_LIST[0]`；列表里地址字段叫 `QDDD`，提交时写成 `QDDZ` |
-| 成功判定 | `code == "0"` **且**复查 `getKqInfo` 读到 `HAS_QD == "1"`，才记 `1`（签到成功） |
+| 成功判定 | `code == "0"` **且**复查 `getKqInfo` 读到 `HAS_QD == "1"`，才记 `1`（签到成功）。复查按**记录**轮询（最多 3 次、间隔 3 秒）：提交被受理后 `HAS_QD` 可能晚一拍才翻成 `1`，只等「响应能解析」会把这种延迟误判成失败（查询用的 `get_kq_info` 等的才是 `json_ok`） |
+| 受理但未确认 | 提交返回 `code == "0"` 而复查仍未见记录 → 记 `4`、消息 `提交已受理，待平台确认`，交给后续时点重查：既不当成功，也不把平台延迟坐实成「今晚失败」 |
 | 今日已签到 | 查询即 `HAS_QD == "1"`，或提交被拒 `code="#E101080000000"`（msg 含「不可重复打卡」）→ 记 `2` |
 | 时段 | `21:00–23:30`；`IN_TIME` 带缓冲（截止后短时间内实测仍为 `1`），故只作前置拦截，不当权威 |
 | 已退役接口 | 旧网关 `cqtj/getTransitionByToday` 恒返回空 `records`，Rust 核心 `probe` 走的是它，其“今日无签到记录”不代表学工平台结论 |

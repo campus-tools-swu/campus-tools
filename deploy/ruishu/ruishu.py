@@ -494,6 +494,27 @@ def has_checked_in(resp: dict) -> bool:
     return str(_section(resp, "QD_INFO").get("HAS_QD", "")) == "1"
 
 
+def verify_submission(page, tries: int = 3, settle_ms: int = 3000) -> dict:
+    """Re-read today's record after a submit, waiting for the platform to settle.
+
+    `get_kq_info` stops as soon as the response parses, which is right for a
+    status query and wrong here: the platform can answer `code == "0"` with
+    `HAS_QD` still `"0"` for a moment after `addKqInfo` was accepted (write lag,
+    or an intermediate state after a Ruishu re-challenge).  Polling on the
+    *record* rather than on transport success keeps a lagging read-back from
+    being recorded as a failed night and a wrong 23:35 notification.
+    """
+    resp: dict = {}
+    for attempt in range(1, tries + 1):
+        if attempt > 1:
+            page.wait_for_timeout(settle_ms)
+        resp = api_post(page, "getKqInfo.do", {})
+        if has_checked_in(resp):
+            return resp
+        log(f"verify try={attempt} http={resp.get('http')} code={resp.get('code')!r} — 记录尚未可见")
+    return resp
+
+
 def in_window(resp: dict) -> bool:
     """True when CONFIG_INFO.IN_TIME marks the 21:00–23:30 window as open."""
     return str(_section(resp, "CONFIG_INFO").get("IN_TIME", "")) == "1"
@@ -668,13 +689,21 @@ def main() -> int:
 
             res = api_post(page, "addKqInfo.do", place)
             log(f"addKqInfo http={res['http']} len={len(res['raw'])} code={res['code']!r} msg={res['msg']!r}")
-            verify = get_kq_info(page)
+            if is_repeat_rejection(res):
+                log("platform reports today as already signed")
+                return finish(ALREADY_CHECKED_IN, "今日已打卡", 0)
+            verify = verify_submission(page)
             if api_ok(res) and has_checked_in(verify):
                 log(f"elapsed={time.monotonic() - started:.1f}s status={SUCCESS}")
                 return finish(SUCCESS, "签到成功", 0)
-            if is_repeat_rejection(res) or has_checked_in(verify):
-                log("platform reports today as already signed")
+            if has_checked_in(verify):
+                # 提交被拒但记录已存在（例如本人在手机上刚手动签过）。
                 return finish(ALREADY_CHECKED_IN, "今日已打卡", 0)
+            if api_ok(res):
+                # 学校已受理但回查没等到记录：留作未定，让后续时点重新确认，
+                # 不把平台延迟当成「今晚失败」。
+                log("submit accepted but the read-back stayed unconfirmed — leaving the day unsettled")
+                return finish(DATA_ERROR, "提交已受理，待平台确认", DATA_ERROR)
             return finish(DATA_ERROR, f"提交未被记录({res['code']})", DATA_ERROR)
     finally:
         if lock_fd is not None:
