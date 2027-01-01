@@ -378,6 +378,12 @@ def do_tac(pg) -> bool:
         # 最后一次机会无条件拖，避免出现「整轮一次都没拖」的空转。
         est = "mask"
         delta = None
+        # 分数不可信的模板读数**不该有否决权**：01:23 的实测里模板只有 0.07–0.16
+        # （阈值 0.35），却把唯一还能用的掩膜连续 14 次挡在提交之外，一轮 15 张只拖了
+        # 1 次。低分就当它不存在；门控只在模板可信时生效。
+        if tm is not None and tm[2] < TAC_TM_MIN_SCORE:
+            log(f"tac attempt={attempt} tm={tm[0]:.1f}/{tm[2]:.2f} 低于阈值 — 丢弃，不否决掩膜")
+            tm = None
         if tm is not None and hole is not None:
             delta = abs(tm[0] - hole[0])
             if delta <= TAC_AGREE_PX and tm[2] >= TAC_TM_MIN_SCORE:

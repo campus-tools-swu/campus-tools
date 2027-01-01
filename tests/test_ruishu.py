@@ -761,3 +761,14 @@ def test_piece_selector_js_is_valid_javascript() -> None:
         proc = subprocess.run(["node", fh.name], capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr[:200]
     assert proc.stdout.strip() == "function"
+
+
+def test_do_tac_ignores_a_low_score_template_instead_of_vetoing_with_it() -> None:
+    """学校的图上模板分数只有 0.07–0.16（2027-01-02 01:23 实测 15 次全部如此）。
+
+    这种噪声级读数如果参与门控，会把唯一还能用的掩膜一路否决到底：那轮 15 张图只拖了
+    1 次。低分必须当它不存在，门控只在模板可信（分数过阈值）时才生效。
+    """
+    module = _load_adapter()
+    drags = _drive_estimate(module, (400.0, 60.0, 0.09), attempts=3)
+    assert drags[0] == 100.0, "分数不够的模板不该抢走提交，也不该挡住掩膜"
