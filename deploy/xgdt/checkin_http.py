@@ -15,6 +15,8 @@ vendored 代码来源、同步方式与分工见 `VENDORED.md`。
 Env：SWUDK_USERNAME / SWUDK_PASSWORD（或 /etc/swu-checkin/credentials.env）
      SWUDK_STATUS_FILE（默认 /var/lib/swu-checkin/status.json）
      SWUDK_LOCK_FILE（默认 /var/lib/swu-checkin/checkin.lock）
+     SWUDK_RUISHU_DIR（ruishu.py 所在目录；服务器上是 /opt/swu-checkin-rust-v4，
+                           仓库内留空即可回落到 deploy/ruishu）
      SWUDK_XGDT_STATE_DIR（会话库根目录，默认取 SWUDK_STATUS_FILE 所在目录；
                            手工 --probe 建议指到临时目录，避免在状态目录留下 root 属主的库）
      SWUDK_SKIP_IF_DONE（默认 1：当天已记成功终态时直接跳过）
