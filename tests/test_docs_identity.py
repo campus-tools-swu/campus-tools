@@ -22,7 +22,7 @@ OLD_REPO_URLS = tuple(f"github.com/{owner}/swu-checkin" for owner in ("matchallc
 NEW_REPO = "campus-tools-swu/campus-tools"
 
 # 历史记录与被并入项目的自有文档：不参与本仓库的身份断言。
-HISTORICAL_PREFIXES = ("docs/releases/", "docs/superpowers/", "deploy/xgdt/")
+HISTORICAL_PREFIXES = ("docs/releases/", "docs/superpowers/", "docs/archive/", "deploy/xgdt/")
 IMPORTED_PREFIXES = ("rust/", "py/")
 SKIP_DIRS = {".git", "node_modules", ".venv", "target", "__pycache__", ".mypy_cache", ".pytest_cache"}
 IDENTITY_SUFFIXES = {".md", ".txt", ".yml", ".yaml", ".service", ".rs", ".py", ".toml", ".sh"}
@@ -106,6 +106,18 @@ def test_living_markdown_has_no_broken_relative_links() -> None:
             if not (path.parent / target).resolve().exists():
                 broken.append(f"{_rel(path)} -> {match.group(1)}")
     assert broken == [], f"相对链接断链：{broken}"
+
+
+def test_deleted_repos_have_archives() -> None:
+    """删除源仓的前提：非代码资产已导出，且未合并 PR 的 patch 非空。"""
+    archive = REPO / "docs" / "archive"
+    for name in ("README.md", "swu-cli-issues.md", "swu-happyrun-issues.md"):
+        assert (archive / name).is_file() and (archive / name).stat().st_size > 500
+    patches = sorted((archive / "swu-happyrun-prs").glob("*.patch"))
+    assert len(patches) == 6, [p.name for p in patches]
+    assert all(p.stat().st_size > 1000 for p in patches)
+    # 存档里必须还能查出那条「swu-cli 仍打退役 of 网关」的记录
+    assert "of 网关" in (archive / "swu-cli-issues.md").read_text(encoding="utf-8")
 
 
 def test_per_directory_licenses_are_declared() -> None:

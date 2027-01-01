@@ -58,21 +58,26 @@ tests/agent/test_enrollment_runtime.py::test_retention_binds_exact_original_rese
 
 ```python
 import subprocess, sys
+
 nodes = [
-  "tests/agent/test_enrollment_runtime.py::test_runtime_revalidates_mutable_rows_without_changing_pin",
-  "tests/agent/test_enrollment_runtime.py::test_invalid_runtime_before_start_is_permanently_sealed_without_writes[pin]",
-  "tests/agent/test_enrollment_runtime.py::test_started_scope_retains_uncertainty_after_gate_loss[expiry]",
-  "tests/agent/test_enrollment_runtime.py::test_uncertain_cleanup_never_releases_or_overwrites_changed_identity[reservation]",
-  "tests/agent/test_enrollment_runtime.py::test_uncertain_cleanup_never_releases_or_overwrites_changed_identity[budget]",
-  "tests/agent/test_enrollment_runtime.py::test_incoming_unresolved_reservation_is_preserved_before_sql[active]",
-  "tests/agent/test_enrollment_runtime.py::test_invalidated_inspection_automatically_seals_and_retains",
-  "tests/agent/test_enrollment_runtime.py::test_retention_binds_exact_original_reservation_and_intent[start_intent]",
-  "tests/agent/test_enrollment_runtime.py::test_original_marker_descriptor_never_publishes_foreign_file",
-  "tests/agent/test_enrollment_runtime.py::test_retention_fault_boundaries_never_report_success_or_clear_occupancy[write]",
-  "tests/agent/test_enrollment_runtime.py::test_retention_fault_boundaries_never_report_success_or_clear_occupancy[readback]",
-  "tests/agent/test_enrollment_runtime.py::test_close_overrun_is_not_reported_as_bounded_success"
+    "tests/agent/test_enrollment_runtime.py::test_runtime_revalidates_mutable_rows_without_changing_pin",
+    "tests/agent/test_enrollment_runtime.py::test_invalid_runtime_before_start_is_permanently_sealed_without_writes[pin]",
+    "tests/agent/test_enrollment_runtime.py::test_started_scope_retains_uncertainty_after_gate_loss[expiry]",
+    "tests/agent/test_enrollment_runtime.py::test_uncertain_cleanup_never_releases_or_overwrites_changed_identity[reservation]",
+    "tests/agent/test_enrollment_runtime.py::test_uncertain_cleanup_never_releases_or_overwrites_changed_identity[budget]",
+    "tests/agent/test_enrollment_runtime.py::test_incoming_unresolved_reservation_is_preserved_before_sql[active]",
+    "tests/agent/test_enrollment_runtime.py::test_invalidated_inspection_automatically_seals_and_retains",
+    "tests/agent/test_enrollment_runtime.py::test_retention_binds_exact_original_reservation_and_intent[start_intent]",
+    "tests/agent/test_enrollment_runtime.py::test_original_marker_descriptor_never_publishes_foreign_file",
+    "tests/agent/test_enrollment_runtime.py::test_retention_fault_boundaries_never_report_success_or_clear_occupancy[write]",
+    "tests/agent/test_enrollment_runtime.py::test_retention_fault_boundaries_never_report_success_or_clear_occupancy[readback]",
+    "tests/agent/test_enrollment_runtime.py::test_close_overrun_is_not_reported_as_bounded_success",
 ]
-subprocess.run([sys.executable, "-m", "pytest", *nodes, "-vv", "-o", "faulthandler_timeout=60", "--durations=10"], timeout=1800, check=False)
+subprocess.run(
+    [sys.executable, "-m", "pytest", *nodes, "-vv", "-o", "faulthandler_timeout=60", "--durations=10"],
+    timeout=1800,
+    check=False,
+)
 ```
 
 ## 第二份原机复现：独立组1也崩溃
@@ -91,18 +96,18 @@ tests/agent/test_enrollment_runtime.py::test_retention_fault_boundaries_never_re
 
 ```python
 nodes = [
-  "tests/agent/test_enrollment_runtime.py::test_runtime_cannot_be_constructed_copied_or_reused",
-  "tests/agent/test_enrollment_runtime.py::test_invalid_runtime_before_start_is_permanently_sealed_without_writes[revocation]",
-  "tests/agent/test_enrollment_runtime.py::test_expiry_during_original_lock_acquisition_opens_no_database",
-  "tests/agent/test_enrollment_runtime.py::test_started_scope_retains_uncertainty_after_gate_loss[pin]",
-  "tests/agent/test_enrollment_runtime.py::test_uncertain_cleanup_never_releases_or_overwrites_changed_identity[lock]",
-  "tests/agent/test_enrollment_runtime.py::test_changed_observed_identity_is_rejected_with_original_handles_held[lock]",
-  "tests/agent/test_enrollment_runtime.py::test_context_exception_retains_original_pending_probe",
-  "tests/agent/test_enrollment_runtime.py::test_retention_binds_exact_original_reservation_and_intent[generation]",
-  "tests/agent/test_enrollment_runtime.py::test_failed_attempt_never_renews_budget_or_retries",
-  "tests/agent/test_enrollment_runtime.py::test_retention_fault_boundaries_never_report_success_or_clear_occupancy[open]",
-  "tests/agent/test_enrollment_runtime.py::test_retention_fault_boundaries_never_report_success_or_clear_occupancy[fsync]",
-  "tests/agent/test_enrollment_runtime.py::test_original_deadline_cannot_be_renewed_at_bind_or_cleanup"
+    "tests/agent/test_enrollment_runtime.py::test_runtime_cannot_be_constructed_copied_or_reused",
+    "tests/agent/test_enrollment_runtime.py::test_invalid_runtime_before_start_is_permanently_sealed_without_writes[revocation]",
+    "tests/agent/test_enrollment_runtime.py::test_expiry_during_original_lock_acquisition_opens_no_database",
+    "tests/agent/test_enrollment_runtime.py::test_started_scope_retains_uncertainty_after_gate_loss[pin]",
+    "tests/agent/test_enrollment_runtime.py::test_uncertain_cleanup_never_releases_or_overwrites_changed_identity[lock]",
+    "tests/agent/test_enrollment_runtime.py::test_changed_observed_identity_is_rejected_with_original_handles_held[lock]",
+    "tests/agent/test_enrollment_runtime.py::test_context_exception_retains_original_pending_probe",
+    "tests/agent/test_enrollment_runtime.py::test_retention_binds_exact_original_reservation_and_intent[generation]",
+    "tests/agent/test_enrollment_runtime.py::test_failed_attempt_never_renews_budget_or_retries",
+    "tests/agent/test_enrollment_runtime.py::test_retention_fault_boundaries_never_report_success_or_clear_occupancy[open]",
+    "tests/agent/test_enrollment_runtime.py::test_retention_fault_boundaries_never_report_success_or_clear_occupancy[fsync]",
+    "tests/agent/test_enrollment_runtime.py::test_original_deadline_cannot_be_renewed_at_bind_or_cleanup",
 ]
 ```
 
@@ -1310,14 +1315,23 @@ def main():
     point = GeoPoint(longitude=120.0, latitude=30.0)
     binding = SimpleNamespace(digest="a" * 64, host_version="1", engine_version="15", app_version="1")
     calibration = CalibrationRecord(
-        binding_digest=binding.digest, host_version="1", engine_version="15", app_version="1",
-        channel="synthetic", input_crs="WGS84", observed_at=origin,
-        expires_at=origin + timedelta(minutes=5), max_error_m=1,
+        binding_digest=binding.digest,
+        host_version="1",
+        engine_version="15",
+        app_version="1",
+        channel="synthetic",
+        input_crs="WGS84",
+        observed_at=origin,
+        expires_at=origin + timedelta(minutes=5),
+        max_error_m=1,
         samples=(CalibrationSample(target=point, observed=point, observed_crs="WGS84"),),
     )
     location = MuMuLocation.for_synthetic_testing(
-        transport=transport, calibration=calibration, binding=binding,
-        binding_check=lambda: None, clock=clock.utcnow,
+        transport=transport,
+        calibration=calibration,
+        binding=binding,
+        binding_check=lambda: None,
+        clock=clock.utcnow,
     )
     checks = []
 
@@ -1336,9 +1350,19 @@ def main():
         authority_expired = True
     else:
         authority_expired = False
-    print(json.dumps({"revision": revision, "scope": "synthetic_only",
-                      "guard_checked_at_seconds": checks, "current_seconds": clock.seconds,
-                      "authority_expired": authority_expired, "transport_writes": transport.writes}), flush=True)
+    print(
+        json.dumps(
+            {
+                "revision": revision,
+                "scope": "synthetic_only",
+                "guard_checked_at_seconds": checks,
+                "current_seconds": clock.seconds,
+                "authority_expired": authority_expired,
+                "transport_writes": transport.writes,
+            }
+        ),
+        flush=True,
+    )
     assert authority_expired
     if args.expect_no_write:
         assert transport.writes == 0, "Transport wrote after authority expired during post-guard calibration"
@@ -1346,7 +1370,6 @@ def main():
 
 if __name__ == "__main__":
     main()
-
 ```
 </details>
 
