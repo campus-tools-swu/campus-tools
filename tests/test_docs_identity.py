@@ -145,3 +145,27 @@ def test_contract_files_exist_and_layout_doc_flags_ci_gap(name: str) -> None:
     doc = (REPO / "docs" / "repository-layout.md").read_text(encoding="utf-8")
     assert (REPO / "contracts" / name).is_file()
     assert "## CI 覆盖" in doc, "仓库布局必须写明导入项目的 CI 覆盖方式"
+
+
+def test_v4_one_shot_installer_and_its_requirements_exist() -> None:
+    """v4 线的一键安装脚本与它引用的依赖清单都必须在仓库里。
+
+    2026-12-30 部署 v4 时，`requirements-v4.txt` 只写在服务器 `/opt/swu-checkin-v4/`，
+    而脚本与 `DEPLOYMENT.md` 都在引用它——仓库与 `v4.0.0` tag 里都没有这个文件，
+    「一键安装」当时其实是断的。这条测试钉住三者不再各说各话。
+    """
+    script = REPO / "deploy" / "ruishu" / "install-v4-server.sh"
+    text = script.read_text(encoding="utf-8")
+    assert text.startswith("#!/bin/bash")
+    assert script.stat().st_mode & 0o111, "install-v4-server.sh 需要可执行位"
+    assert "swu-checkin-v4.timer" in text and "systemd-analyze verify" in text
+
+    requirements = REPO / "deploy" / "ruishu" / "requirements-v4.txt"
+    assert f'"${{raw_url}}/deploy/ruishu/{requirements.name}"' in text, "脚本必须抓仓库里的那份依赖清单"
+
+    pins = {ln.split("==")[0].strip() for ln in requirements.read_text(encoding="utf-8").splitlines() if "==" in ln}
+    assert {"playwright", "opencv-python-headless", "numpy", "ddddocr", "onnxruntime"} <= pins
+
+    deployment = (REPO / "DEPLOYMENT.md").read_text(encoding="utf-8")
+    assert "deploy/ruishu/requirements-v4.txt" in deployment
+    assert "install-v4-server.sh" in deployment
