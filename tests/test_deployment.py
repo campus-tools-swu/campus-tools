@@ -122,6 +122,24 @@ def test_v4_units_are_hardened_and_notifier_compatible():
     assert "TimeoutStartSec=600" in unit
 
 
+def test_v4_falls_back_to_the_http_line_when_the_browser_path_fails() -> None:
+    """滑块没过时由纯 HTTP 通路自动兜一次（2027-01-01 当晚就是这么救回来的）。
+
+    安全性来自 `checkin_http.decide()`：提交前先回读 `already_signed`，「已打卡」
+    与「不在打卡时段」都退 0，所以 `OnFailure` 只会在真失败后补一次提交，
+    而两条通路共用 `checkin.lock` 保证不会并发写。
+    """
+    unit = _read("deploy/systemd/swu-checkin-v4.service")
+    assert "OnFailure=swu-checkin-http.service" in unit, "v4 失败后应交给纯 HTTP 通路兜底"
+
+    doc = _read("docs/http-mainline.md")
+    assert "OnFailure=swu-checkin-http.service" in doc, "兜底的启用方式要写在纯 HTTP 主线文档里"
+    assert "swu-checkin-http.timer` 继续保持 disabled" in doc, "兜底不是主线，别把两套 timer 一起开"
+
+    source = _read("deploy/xgdt/checkin_http.py")
+    assert "return False, ruishu.ALREADY_CHECKED_IN" in source, "兜底依赖提交前回读「已打卡」，否则会重复提交"
+
+
 # 学校窗口 21:00–23:30（getKqInfo 的 CONFIG_INFO.DKKSSJ / DKJSSJ）。后两档只是滑块
 # 失败时的兜底：当天一旦记成成功终态，适配器会直接跳过后续时点。改时点必须同时改
 # DEPLOYMENT.md 与 docs/ruishu-waf.md，否则 unit 与文档会悄悄漂移。
