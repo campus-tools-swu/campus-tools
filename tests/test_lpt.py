@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sqlite3
+from datetime import date
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -122,6 +124,46 @@ def test_doctor_is_offline_and_reports_paths(env: tuple[list[str], Path], capsys
     assert payload["message"] == "自检通过"
     assert payload["checks"]["traces_ok"] is True
     assert payload["problems"] == []
+
+
+def test_mode_string_is_six_digits_without_prefix(tmp_path: Path) -> None:
+    """`_mode()` 必须自己格式化权限，不能直接用 `oct()`。
+
+    `oct(0o600)` 得到 `"0o600"`，与 `"0600"` 永远不相等——`doctor` 因此把
+    权限完全正确的 token 也报成 `token_mode` 问题（真实 runbook 第一步就跑不通）。
+    """
+    module = _lpt()
+    token = tmp_path / "token"
+    token.write_text("t", encoding="utf-8")
+    token.chmod(0o600)
+    assert module._mode(token) == "0600"
+    token.chmod(0o644)
+    assert module._mode(token) == "0644"
+
+
+def test_doctor_still_passes_after_login(env: tuple[list[str], Path], capsys: pytest.CaptureFixture[str]) -> None:
+    """回归：`login` 写入 token 之后，`doctor` 仍必须自检通过。"""
+    module = _lpt()
+    assert module.run([*env[0], "login", "--token", "fake-token"], transport=FakeTransport()) == 0
+    assert module.run([*env[0], "--json", "doctor"]) == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert payload["problems"] == []
+    if os.name == "posix":  # Windows 的 chmod 只映射只读位，权限值本身不可比
+        assert payload["checks"]["token_mode"] == "0600"
+
+
+def test_gen_defaults_to_today(env: tuple[list[str], Path]) -> None:
+    """`gen` 不写 `--date` 就是今天：这是手动流程里最大的敲命令摩擦点。"""
+    module = _lpt()
+    assert module.run([*env[0], "gen"]) == 0
+    assert _row(env[1])["run_date"] == date.today().isoformat()
+
+
+def test_gen_rejects_loose_date_formats(env: tuple[list[str], Path], capsys: pytest.CaptureFixture[str]) -> None:
+    """`2027-1-1` 必须报错：账本按字符串存日期，松写法会多出一份互不相认的记录。"""
+    module = _lpt()
+    assert module.run([*env[0], "gen", "--date", "2027-1-1"]) == module.EXIT_CODES[module.DATA_ERROR]
+    assert "YYYY-MM-DD" in capsys.readouterr().err
 
 
 def test_doctor_flags_a_missing_trace_directory(
