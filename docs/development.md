@@ -176,24 +176,24 @@ PR 描述应区分“已通过”“平台跳过”“因环境无法运行”�
 
 [macOS 指南](macos-desktop.md) 说明原生 arm64/x86_64 Slint `1.16.1` CI、Keychain 合成测试、`--self-test` / OCR 检查与未公证预览限制。[`macos-desktop-rust.yml`](../.github/workflows/macos-desktop-rust.yml) 分别在 `macos-15` (`arm64`) 与 `macos-15-intel` (`x86_64`) 运行 `scripts/macos/build-rust.sh`，产出带独立 `SHA256SUMS.txt` 与许可清单的 `SWUCheckin-4.0.0-macos15-<arch>-preview.zip` 及同架构独立 Rust CLI，保留 ad-hoc 签名并注明 `"notarized": false`。
 
-## 10. 单仓库导入项目的 CI 覆盖缺口
+## 10. 单仓库导入项目的 CI 覆盖
 
-2027-01-01 并入的 `rust/cli/`、`py/happyrun/`、`py/runhelper/` 带进了源码与完整历史，但**各自的 `.github/` workflow 有意没有并入**（由本仓库根 `.github/` 统一提供），所以现在的 CI 只覆盖主链：
+2027-01-01 并入的 `rust/cli/`、`py/happyrun/`、`py/runhelper/` 带进了源码与完整历史，但**各自的 `.github/` workflow 有意没有并入**（由本仓库根 `.github/` 统一提供）。现在由 `ci.yml` 的 `imported-quality` job 接管：它先判断 PR 改了三个目录中的哪几个，**只跑受影响的那些**（改到 `.github/workflows/` 时三个目录也全跑，让这个 job 自己受测；`push` 事件一律全跑，作为合并后的复核），结果计入必需的 `quality` 汇总。
 
-| 目录 | 自带测试 | 是否在本仓 CI 内 |
-| --- | --- | :---: |
-| 根 `crates/` + `tests/`（查寝打卡） | Rust 工作区 6 crates、pytest 320+ | 是 |
-| `rust/cli/`（教务 CLI，9 crates / 47 个源文件） | 独立 workspace，有自己的 `Cargo.lock` | **否** |
-| `py/happyrun/`（步道乐跑，182 个测试文件） | 自己的 `pyproject.toml` + `uv.lock` + pytest 配置 | **否** |
-| `py/runhelper/`（同学的 run-helper，MIT） | `tests/` 3 个文件 | **否** |
+| 目录 | 覆盖它的命令 | 本地实测（2027-01-01） |
+| --- | --- | --- |
+| `rust/cli/`（教务 CLI，9 crates 独立 workspace） | `cd rust/cli && cargo test --locked --workspace` | **82 项通过** |
+| `py/happyrun/`（步道乐跑） | `cd py/happyrun && uv run --extra dev --extra server --extra agent pytest -q` | **3203 通过 / 2 失败 / 16 跳过**，6 分 47 秒 |
+| `py/runhelper/`（同学的 run-helper，MIT） | `cd py/runhelper && PYTHONPATH=. uv run --with-requirements requirements.txt --with pytest python -m pytest -q tests` | **68 通过 / 1 跳过** |
 
-同时这三个目录已加入 `pyproject.toml` 的 `[tool.ruff] extend-exclude`，`pytest` 的 `testpaths = ["tests"]` 也不会收进它们，**为的是不把上游代码顺手格式化、也不让外来测试拖住主链发布**。
+三个坑记在这里，免得下次重新踩：
 
-`rust/cli` 还有一个额外缺口：原 `swu-cli` 的 `release.yml`（为 Win / macOS / Linux 的 x86_64 与 ARM64 打 `swu` 归档）随 `.github/` 一起被排除，所以**`swu` 命令目前不再有候选构建**，要用得自己 `cd rust/cli && cargo build --release`。
+1. **happyrun 有两项在 CI 里被 `--deselect`**：`test_run_directory_is_exclusive_and_symlink_rejected`（MuMu 交付路线已弃用，且依赖 macOS `/var` 的符号链接行为）与 `test_certificate_chain_passes_strict_tls_verification`（要连线上 HTTPS fixture 的证书链）。两项仍可本地手动跑，只是不适合当门禁。
+2. **happyrun 只装 `dev` extra 不够**：全量测试还需要 `server`（fastapi / uvicorn）与 `agent`，否则会撞 8 个收集期 `ModuleNotFoundError`。
+3. **run-helper 的测试按仓库根导入模块**（`import storage`），所以必须 `PYTHONPATH=. ` 且在该目录下运行；它的 `requirements.txt` 里有 `ddddocr`（会拉 onnxruntime）。
 
-因此改这三个目录时有两条硬要求：
+主链门禁依然**不含**这三个目录：`pytest` 的 `testpaths = ["tests"]` 不收它们，`[tool.ruff] extend-exclude` 也排除了它们——为的是不把上游代码顺手格式化，也不让外来的 3200 项测试拖住每次打卡提交。
 
-1. 自己本地跑一遍它们的测试（CI 不会替你把关）：`cd rust/cli && cargo test --locked`、`uv run --project py/happyrun --group dev pytest -q`、`pip install -r py/runhelper/requirements.txt && pytest py/runhelper/tests`；
-2. 若要长期纳入门禁，给 `ci.yml` 加按 `paths` 触发的独立 job，而不是把它们的测试直接塞进 `linux-quality`（happyrun 有 182 个测试文件，全量并入会让每次提交都变慢）。
+`rust/cli` 还剩一个缺口：原 `swu-cli` 的 `release.yml`（为 Win / macOS / Linux 的 x86_64 与 ARM64 打 `swu` 归档）随 `.github/` 一起被排除，所以**`swu` 命令目前没有候选构建**，要用得自己 `cd rust/cli && cargo build --release`。
 
 `contracts/` 是唯一横跨多块代码的例外：`tests/test_contracts.py` 随主链 pytest 运行，会把 `contracts/*.json` 对齐到 `deploy/ruishu/ruishu.py` 与 `docs/cli-reference.md`，属于**必须每次跑**的防漂移闸门。
