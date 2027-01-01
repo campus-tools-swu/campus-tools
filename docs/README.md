@@ -4,7 +4,7 @@
 
 ## 用户与部署文档
 
-- **[AI Agent 辅助部署指南](agent-deployment.md)**：给 Antigravity / Claude Code / Codex / OpenClaw 复制使用的安全部署、升级、体检与回滚提示词
+- **[AI Agent 辅助部署指南](agent-deployment.md)**：给 Antigravity / Claude Code / Codex / OpenClaw 复制使用的安全部署、升级、体检与回滚提示词（场景一~六是自动打卡，**场景七~八是步道乐跑**：Linux·macOS 与 Windows）
 - [快速上手](quickstart.md)：下载 `v4.0.0` Rust 原生二进制（或源码运行）到首次只读验证和正式运行
 - [CLI 与状态码参考](cli-reference.md)：Rust 原生 CLI 命令、`qr-login` / `import-cookie` / `import-token` 应急授权、通知/Actions 子命令、环境变量、JSON 和退出码（含 `archive/python-v2.4.1` 历史参考）
 - [Windows 桌面版与构建指南](windows-desktop.md)：Slint 中文 GUI、内置钉钉扫码/令牌/Cookie 应急登录、无黑框定时模式、`AppId` 原地升级与验收边界

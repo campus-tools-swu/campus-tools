@@ -173,3 +173,26 @@ def test_v4_one_shot_installer_and_its_requirements_exist() -> None:
     deployment = (REPO / "DEPLOYMENT.md").read_text(encoding="utf-8")
     assert "deploy/ruishu/requirements-v4.txt" in deployment
     assert "install-v4-server.sh" in deployment
+
+
+def test_readme_explains_how_both_jobs_are_used() -> None:
+    """README 必须让新人知道两件事各自怎么干、看什么算成功。"""
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert "## 这个仓库现在干两件事" in readme
+    assert readme.count("**看什么算成功**") == 2, "打卡与乐跑各自都要写明成功判据"
+    assert "py -3 deploy\\lpt\\lpt.py" in readme, "Windows 的乐跑写法必须出现"
+    assert "install-v4-server.sh" in readme and "swu-checkin-v4.timer" in readme
+
+
+def test_agent_prompts_cover_both_jobs_on_both_platforms() -> None:
+    """Agent 提示词必须覆盖两件事：打卡（Linux / Windows / macOS）与乐跑（Unix 类 + Windows）。"""
+    doc = (REPO / "docs" / "agent-deployment.md").read_text(encoding="utf-8")
+    assert "## 场景七：步道乐跑首次上线验收（Linux / macOS）" in doc
+    assert "## 场景八：步道乐跑在 Windows 10/11 上跑" in doc
+    assert "py -3 deploy\\lpt\\lpt.py" in doc, "Windows 提示词必须给可用的解释器写法"
+    assert "upload_unconfirmed" in doc and "禁止重传" in doc, "乐跑最容易做错的事必须写进提示词"
+    assert "install-v4-server.sh" in doc, "场景六必须给出一键脚本入口"
+
+    block = doc.split("## 场景六")[1].split("## 场景七")[0]
+    numbers = [int(line.split(".", 1)[0]) for line in block.splitlines() if re.match(r"^\d+\. ", line)]
+    assert numbers == sorted(set(numbers)), f"场景六的步骤编号必须递增且不重复，实际 {numbers}"
