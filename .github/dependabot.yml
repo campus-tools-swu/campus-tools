@@ -46,3 +46,66 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # 以下三个目录是 2027-01-01 并入的导入项目（见 docs/repository-layout.md）。
+  # 它们的测试目前不在本仓库 CI 内，Dependabot PR 只能靠人工判断，
+  # 所以每个目录只开很少的并发 PR，并把 minor/patch 合并成一个 PR。
+  - package-ecosystem: "uv"
+    directory: "/py/happyrun"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:00"
+      timezone: "Etc/UTC"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "python"
+      - "imported"
+    commit-message:
+      prefix: "deps(happyrun)"
+    groups:
+      happyrun-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "pip"
+    directory: "/py/runhelper"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:15"
+      timezone: "Etc/UTC"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "python"
+      - "imported"
+    commit-message:
+      prefix: "deps(runhelper)"
+    groups:
+      runhelper-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "npm"
+    directory: "/py/runhelper/user-portal"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "05:30"
+      timezone: "Etc/UTC"
+    open-pull-requests-limit: 2
+    versioning-strategy: "increase"
+    labels:
+      - "dependencies"
+      - "imported"
+    commit-message:
+      prefix: "deps(user-portal)"
+    groups:
+      user-portal-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
