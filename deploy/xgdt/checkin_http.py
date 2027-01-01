@@ -114,6 +114,17 @@ def classify(report: dict, error: BaseException | None = None) -> tuple[int, str
     return ruishu.DATA_ERROR, "状态未确认", ruishu.DATA_ERROR
 
 
+def reason(exc: BaseException) -> str:
+    """把异常压成一行短文本，供 journal 定位用。
+
+    上游的错误消息按设计只含可行动信息（不含账号、密码、原始响应），所以值得记下来：
+    只记类型名的话，`ProtocolError` 到底是「登录页少了字段」还是「网关返回不是 JSON」
+    在 journal 里分不出来。写进 status.json 的仍是 `classify` 里的稳定短语。
+    """
+    text = " ".join(str(exc).split())
+    return (text[:120] + "…") if len(text) > 120 else (text or type(exc).__name__)
+
+
 def acquire_lock() -> int | None:
     """与浏览器通路共用同一把 flock，避免两条通路同时提交。"""
     lock_path = os.environ.get("SWUDK_LOCK_FILE", DEFAULT_LOCK_FILE)
@@ -155,7 +166,9 @@ def run(submit: bool) -> int:
         info = workflow("info")
     except Exception as exc:  # 登录 / 网络 / 瑞数任何异常都不能被当成签到成功
         code, message, rc = classify({}, exc)
-        ruishu.log(f"probe failed type={type(exc).__name__} elapsed={time.monotonic() - started:.1f}s")
+        ruishu.log(
+            f"probe failed type={type(exc).__name__} msg={reason(exc)} elapsed={time.monotonic() - started:.1f}s"
+        )
         return ruishu.finish(code, message, rc) if submit else rc
 
     should_submit, code, message, rc = decide(info)
@@ -174,6 +187,7 @@ def run(submit: bool) -> int:
         result = workflow("checkin")
     except Exception as exc:  # 提交路径同理：异常一律落为待确认，不猜成功
         code, message, rc = classify(info, exc)
+        ruishu.log(f"submit failed type={type(exc).__name__} msg={reason(exc)}")
     else:
         code, message, rc = classify(result)
     ruishu.log(f"submit finished code={code} elapsed={time.monotonic() - started:.1f}s")

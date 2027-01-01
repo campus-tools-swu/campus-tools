@@ -184,3 +184,12 @@ def test_missing_ruishu_names_the_variable(tmp_path: Path, monkeypatch: pytest.M
 
     with pytest.raises(ModuleNotFoundError, match="SWUDK_RUISHU_DIR"):
         _with_fresh_ruishu(load, prune=(str(REPO / "deploy" / "ruishu"),))
+
+
+def test_reason_collapses_and_truncates_the_message() -> None:
+    """journal 里要能看到上游到底说了什么，但不能是一坨跨行响应。"""
+    module = _load_adapter()
+    assert module.reason(ValueError("a\n  b\t c")) == "a b c"
+    assert module.reason(ValueError("")) == "ValueError"
+    long = module.reason(ValueError("x" * 500))
+    assert len(long) == 121 and long.endswith("…")

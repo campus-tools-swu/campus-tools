@@ -11,6 +11,8 @@
 | 主线候选 | `deploy/xgdt/checkin_http.py` | `idm` 图形码 + 瑞数纯算 | **5.07 秒**，无浏览器 |
 | 现产线 | `deploy/ruishu/ruishu.py` | `ywtb` 门户 + TAC 滑块 | 约 50 秒、内存峰值 337 MB、单轮 8 张滑块图 |
 
+装成真实 unit 之后（`swu-checkin` 用户、`ProtectSystem=strict`、状态目录 `/var/lib/swu-checkin`）：首次 3.8 秒 / 峰值 78.1 MB，紧接着第二次 **0.9 秒且 `reused=True`**——会话库落在 `.private/swu.db`（`0600`，属主 `swu-checkin`），说明一晚五个时点通常只登录一次。
+
 滑块自身的历史统计更说明问题：2026-12-29 起 9 次运行、57 个 attempt 中 `hole=None` 33 个（58 %），225 次校验提交命中 6 次（2.7 %）。滑块之所以存在，只是因为 `ywtb` 门户登录页挂了它——`idm` 直连本来就是图形码。
 
 ## 组成
@@ -64,4 +66,5 @@ sudo systemctl start swu-checkin-http.service     # 真实提交，须本人确�
 - **回落到浏览器**：只有 `3`（登录失败）适合自动回落 `ruishu.py`；`4` 含「提交已受理，待平台确认」，此时再提交一次只会撞上「不可重复打卡」，交给后续时点重查更干净。
 - **请假保护**：`xsqjxj/listSelfLeaveData` 在学工域下 404，与 v4 一样降级为「未知即跳过」。
 - **会话复用**：会话有效时不重复登录（`session_reused=True`），因此五个时点的实际登录次数通常是一晚一次。
+- **瞬时协议错误**：真实 unit 首跑遇到过一次 `ProtocolError`（2.6 秒即失败，未落到业务判定），两分钟后重跑正常。它记 `4`（当天未了结），交给下一个时点重试即可；因此 journal 会记下 `msg=`（上游消息压成一行，最长 120 字），只有类型名时分不出是登录页缺字段还是网关回了非 JSON。
 - **判定不松口**：无论哪条通路，成功当且仅当 `code == "0"` 且复查 `QD_INFO.HAS_QD == "1"`。
