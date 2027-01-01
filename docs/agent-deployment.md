@@ -158,7 +158,7 @@
 2. 准备 venv：可直接用仓库里的一键脚本 `sudo bash deploy/ruishu/install-v4-server.sh`（默认 `v4.0.0 with-ocr`，`SWU_PY` 指定 python3.13；它按「Rust 包内外两层 SHA-256 → venv（`deploy/ruishu/requirements-v4.txt`）+ `ruishu.py` + Chromium → unit + `systemd-analyze verify`」三段做完，且**只安装不 enable timer**）。手工做就是：venv `/opt/swu-checkin-v4/venv`（python3.13 + playwright + opencv-python-headless + numpy + ddddocr + onnxruntime），放置 `ruishu.py` 到 `/opt/swu-checkin-rust-v4/`，Playwright Chromium 解压到 `/opt/swu-checkin-v4/ms-playwright`（unit 已设 `PLAYWRIGHT_BROWSERS_PATH`）。
 3. 安装 `swu-checkin-v4.service` / `swu-checkin-v4.timer` 到 `/etc/systemd/system/`，`daemon-reload` 后 `systemd-analyze verify` 通过。
 4. 静态验收（不访问学校接口）：`ruff check` / `ruff format --check` / `pytest` / `systemd-analyze verify swu-checkin-v4.service swu-checkin-v4.timer` 全绿；离线合成数据回放确认状态码映射与 `finish()` 行为。
-5. 首次真实运行须先取得校方允许并由本人确认：`sudo systemctl start swu-checkin-v4.service` 即经 `addKqInfo.do` **真实提交一次签到**（不是只读）。日志应出现 TAC 通过、`getKqInfo code=0`、`status recorded: [...]`，且 `Result=success`；TAC 最多 15 次换图仍未通过会记 `4`（消息 `滑块校验失败`）属正常保护，不要盲目连续重跑。
+5. 首次真实运行须先取得校方允许并由本人确认：`sudo systemctl start swu-checkin-v4.service` 即经 `addKqInfo.do` **真实提交一次签到**（不是只读）。日志应出现 TAC 通过、`getKqInfo code=0`、`status recorded: [...]`，且 `Result=success`；TAC 最多 15 次换图仍未通过会记 `4`（规范消息 `网络错误或数据异常`，journal 里写 `滑块校验失败`）属正常保护，不要盲目连续重跑。
 6. 验证通过后 `sudo systemctl enable --now swu-checkin-v4.timer`（21:10 / 21:29 / 21:45 / 22:30 / 23:00 Asia/Shanghai；通知 `swu-checkin-notify.timer` 为 23:35）。
 7. 全程禁止打印 `credentials.env`、`notify.env`、token 或坐标；回滚时停用 v4 timer、恢复备份 unit 并重新 enable 旧 timer。
 ```

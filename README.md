@@ -37,7 +37,7 @@ systemctl list-timers swu-checkin-v4.timer --no-pager          # 4. 看清下一
 sudo systemctl enable --now swu-checkin-v4.timer               # 5. 看准了再开定时，之后就不用管了
 ```
 
-**看什么算成功**：日志里出现 TAC 通过、`getKqInfo code=0`、`status recorded: [...]` 且 `Result=success`；`sudo cat /var/lib/swu-checkin/status.json` 里 `successful` 为 `true`。若记 `4`（消息 `滑块校验失败`：最多 15 次换图、共用 240 秒预算都没过）属正常保护，**不要盲目连续重跑**——2027-01-01 实测 21:29 那次就是 15 次全被 `基础校验失败` 挡回。
+**看什么算成功**：日志里出现 TAC 通过、`getKqInfo code=0`、`status recorded: [...]` 且 `Result=success`；`sudo cat /var/lib/swu-checkin/status.json` 里 `successful` 为 `true`。若记 `4`（规范消息 `网络错误或数据异常`，journal 里写 `滑块校验失败`：最多 15 次换图、共用 240 秒预算都没过）属正常保护，**不要盲目连续重跑**——2027-01-01 实测 21:29 那次就是 15 次全被 `基础校验失败` 挡回。
 
 **平时想知道今天怎么样**
 

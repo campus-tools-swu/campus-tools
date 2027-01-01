@@ -255,3 +255,16 @@ def test_tac_failure_is_documented_as_the_adapter_records_it() -> None:
     assert "滑块校验失败" in readme, "README 要写清 TAC 未通过时记录的消息"
     for rel in ("README.md", "DEPLOYMENT.md", "docs/agent-deployment.md"):
         assert "12 轮" not in (REPO / rel).read_text(encoding="utf-8"), f"{rel} 还写着 TAC 12 轮"
+
+
+def test_docs_teach_the_canonical_message_rule() -> None:
+    """文档要写清：`status.json` 记的是契约规范消息，细节只在 journal。
+
+    2027-01-01 的教训是文档把 journal 里的细节串（`滑块校验失败`）当成状态文件里的
+    消息来写，读者据此排查却发现文件里根本没有那串字。
+    """
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert "网络错误或数据异常" in readme, "README 要用契约里的规范消息解释记 `4`"
+
+    waf = (REPO / "docs" / "ruishu-waf.md").read_text(encoding="utf-8")
+    assert "规范消息" in waf and "contracts/checkin-status-v1.json" in waf, "必须写明规范消息这条硬约束"
