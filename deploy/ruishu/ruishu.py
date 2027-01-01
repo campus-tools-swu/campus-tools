@@ -26,7 +26,11 @@ Env: SWUDK_USERNAME / SWUDK_PASSWORD (or read from /etc/swu-checkin/credentials.
      SWUDK_TAC_EDGE_MIN_RING_CHROMA (洞外一圈彩度低于此值则不可判, default 4)
      SWUDK_TAC_EDGE_Y_SLACK (洞顶 y 相对 alpha 的容差行数, default 3)
      SWUDK_TAC_DRAG_MODE (js = 在元素上派发事件, mouse = Playwright 真鼠标, default js)
+     SWUDK_TAC_OFFSET_LADDER (逗号分隔的 CSS px 偏移, 按尝试轮换, 用于量系统偏差, default 空)
+     SWUDK_TAC_DEST_MULTIPLIERS (逗号分隔的位移乘数, 按尝试轮换, 用于量比例错, default 1.0)
      SWUDK_TAC_SAMPLE_DIR (设置后把每次尝试的真图落盘, 用于离线复盘)
+     SWUDK_TAC_DUMP_JS (非空则把登录页里涉及 TAC 校验的脚本片段打日志)
+     SWUDK_TAC_HTTP_TRY (非空则滑块拖败后再用纯 JSON 的 check 接口试 4 次)
 """
 
 from __future__ import annotations
@@ -93,6 +97,17 @@ TAC_TM_MIN_SCORE = float(os.environ.get("SWUDK_TAC_TM_MIN_SCORE", "0.35"))
 TAC_EDGE_MIN_RING_CHROMA = float(os.environ.get("SWUDK_TAC_EDGE_MIN_RING_CHROMA", "4"))
 # alpha 顶边即洞的顶边，只允许几行渲染误差；放开就等于把二维搜索放回搜索空间
 TAC_EDGE_Y_SLACK = int(os.environ.get("SWUDK_TAC_EDGE_Y_SLACK", "3"))
+# 提交时在算出的位移上再叠一个常数偏移（CSS px），逗号分隔的阶梯按次轮换：连拒时哪一档
+# 开始通过，就把「估计器有没有系统偏差、偏多少」直接量出来（服务端容错 ±12 px，阶梯步长
+# 取 20 px 略大于容错窗才分得开）。空 = 不偏移。
+TAC_OFFSET_LADDER: tuple = tuple(
+    float(x) for x in os.environ.get("SWUDK_TAC_OFFSET_LADDER", "").replace(" ", "").split(",") if x
+)
+# 位移乘数，按提交轮换。加法阶梯测不到「比例错」：若服务端/SDK 的宽度基准与我们差 2 倍，
+# 只有 k=2 那几次的百分比才对得上。默认 (1.0,) = 不缩放。
+TAC_DEST_MULTIPLIERS: tuple = tuple(
+    float(x) for x in os.environ.get("SWUDK_TAC_DEST_MULTIPLIERS", "1.0").replace(" ", "").split(",") if x
+)
 # 拖拽通路：js = 在元素上直接派发事件（默认）；mouse = Playwright 真鼠标（留着 A/B）
 TAC_DRAG_MODE = os.environ.get("SWUDK_TAC_DRAG_MODE", "js").strip().lower()
 # 形状补边宽度：必须大于 ring 的膨胀半径（7x7 → 3），否则贴边的形态学会失真
@@ -115,6 +130,7 @@ TZ = ZoneInfo("Asia/Shanghai")
 CHECK: list = []  # captured /cas/check response bodies
 REQ: list = []  # 拖之后真的发出的 check **请求**（响应可能没回来）——用来区分「SDK 没提交」
 TRAFFIC: list = []  # 拖拽窗口内页面发出的**所有**请求，用于回答「没提交时 SDK 在干什么」
+FETCH: list = []  # 最近一次取图响应的 (id, 图片 md5)，用来验证「我们估的图」和「提交时的 id」同不同源
 SEEN_URLS: set = set()  # 出现过的 check 端点，只用于一次性确认学校的 URL 形状
 REQS: list = []  # captured business requests
 
@@ -159,10 +175,31 @@ def on_req(r) -> None:
         # 回调里用 jQuery 的 bgImg.width() 取的——面板当时藏着就可能是 0 或自然宽 600，
         # 那时我们按 300 折算的位移会被整体判歪，光看 4001 分不出这两种。
         post = r.post_data or ""
-        log(f"tac submit: {post[:150]} … {post[-130:]}" if len(post) > 280 else f"tac submit: {post}")
+        log(f"tac submit: {post[:96]}")
+
+
+def _re_first(pattern: str, text: str) -> str:
+    import re
+
+    found = re.search(pattern, text)
+    return found.group(1) if found else ""
 
 
 def on_resp(r) -> None:
+    if "/cas/check" not in r.url:
+        # 取图响应是 id ↔ 图的唯一对应记录：SDK 提交时带的是它自己那份 currentCaptchaId，
+        # 而失败后学校页面会自己再取一张。若我们估的图不是最新那张，提交的其实是别的题。
+        try:
+            body = r.text() if ("verCode" in r.url or "captcha" in r.url.lower()) else ""
+        except Exception:
+            body = ""
+        if "backgroundImage" in body:
+            # 不整段 JSON 解析：瑞数会在响应前面加东西，解析直接失败（踩过）。正则抠两个字段就够
+            ident = _re_first(r'"id":"(SLIDER2_[0-9a-zA-Z]+)"', body)
+            img = _re_first(r'"backgroundImage":"(data:[^"]+)"', body)
+            FETCH.append((ident or "?", hashlib.md5(img.encode("utf-8")).hexdigest()[:8] if img else "?"))
+            log(f"tac fetch: id={FETCH[-1][0][:20]} img={FETCH[-1][1]} imglen={len(img)}")
+        return
     if "/cas/check" in r.url:
         try:
             CHECK.append(r.text())
@@ -472,9 +509,14 @@ JS_TAC_GEOMETRY = (
     const r2 = btn.getBoundingClientRect();
     const stack = document.elementsFromPoint(r2.x + r2.width / 2, r2.y + r2.height / 2)
         .slice(0, 3).map((e) => e.id || e.className || e.tagName).join('<');
+    // off = bg.offsetWidth，正是 SDK 的 initConfig(bgImg.width()) 取的那个数（jQuery 走
+    // offsetWidth）；rect 宽在下面。两者不等 = 有 CSS transform，那么「按 rect 折算位移、
+    // 按 SDK 的宽度上报」会整体缩放错位，5 连拒就是这么来的。
     return {
         nw: bg.naturalWidth || 0,
         nh: bg.naturalHeight || 0,
+        off: bg.offsetWidth,
+        cw: bg.clientWidth,
         complete: !!bg.complete,
         stack: stack,
         nbtn: document.querySelectorAll('#tianai-captcha-slider-move-btn').length,
@@ -585,6 +627,127 @@ def wait_tac_result(pg, timeout_s: float = 4.0) -> str:
     return ""
 
 
+JS_DUMP_LOGIN_JS = """async () => {
+    const out = [];
+    const grab = async (name, text) => {
+        for (const key of ['cas/check', 'validCaptcha', 'bgImageWidth']) {
+            const at = text.indexOf(key);
+            if (at < 0) continue;
+            out.push({name: name, at: at, key: key, len: text.length,
+                      chunk: text.slice(Math.max(0, at - 420), at + 700)});
+            if (out.length >= 8) return;
+        }
+    };
+    for (const el of Array.from(document.scripts)) {
+        if (out.length >= 8) break;
+        const nm = (el.src ? el.src.split('/').pop() : 'inline').slice(0, 34);
+        if (el.src) {
+            try { await grab(nm, await (await fetch(el.src)).text()); }
+            catch (e) { out.push({name: nm, at: -1, key: 'fetch-err', len: 0, chunk: String(e)}); }
+        } else {
+            await grab(nm, el.textContent || '');
+        }
+    }
+    const src = typeof window.initTAC === 'function' ? String(window.initTAC) : '';
+    out.push({name: 'initTAC()', at: 0, key: 'full', len: src.length, chunk: src});
+    for (const key of ['validCaptcha(', 'bgImageWidth', 'trackList', 'JSON.stringify']) {
+        const at = src.indexOf(key);
+        if (at >= 0) {
+            out.push({name: 'initTAC()~' + key, at: at, key: key, len: src.length,
+                      chunk: src.slice(Math.max(0, at - 300), at + 620)});
+        }
+    }
+    out.push({name: 'scripts', at: 0, key: 'list', len: 0,
+              chunk: Array.from(document.scripts).map((x) => (x.src ? x.src.split('/').pop() : 'inline') + ':' + (x.src ? 'src' : (x.textContent || '').length)).join(' ')});
+    return out;
+}"""
+
+
+def dump_login_js(pg) -> None:
+    """把登录页里提到 cas/check / validCaptcha / bgImageWidth 的脚本片段打日志（默认关）。
+
+    学校把 SDK 的 currentCaptchaData 编码成一串自定义字符再 POST，判定要用的 bgImageWidth
+    和轨迹都在那串里；读他们自己的 validCaptcha 才知道位移与宽度有没有被改写。#162 排查
+    「离线 9/13、线上 0/5」时靠它定位。
+    """
+    if not os.environ.get("SWUDK_TAC_DUMP_JS", "").strip():
+        return
+    try:
+        found = pg.evaluate(JS_DUMP_LOGIN_JS)
+    except Exception as error:
+        log(f"tac jsdump failed: {error}")
+        return
+    for item in found or []:
+        chunk = " ".join(str(item.get("chunk", "")).split())
+        log(f"tac jsdump [{item.get('name')} key={item.get('key')} len={item.get('len')} @{item.get('at')}] {chunk}")
+
+
+JS_POST_JSON = """async (a) => (await (await fetch(a.u, {
+        method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type': a.ct, 'X-Requested-With': 'XMLHttpRequest'},
+        body: a.b,
+    })).text()).slice(0, a.max)"""
+
+
+def tac_http_solve(pg) -> bool:
+    """绕开 SDK：自己取图、自己估、自己用 JSON 提交（SWUDK_TAC_HTTP_TRY=1 时的实验）。
+
+    线上 0/20 次 4001，而加法阶梯 ±80 背景像素、乘数 0.5/2 都试过——问题不在「位置没蒙对」
+    的精度里。学校前端把轨迹编码成一串自定义字符（`{"id":…,"data":"qbiW…"}`），而 tianai 的
+    check 接口本来就收 `{id, data: ImageCaptchaTrack 的 JSON}`，判定只有
+    `(lastTrack.x - firstTrack.x) / bgImageWidth` 一个式子。自己发 JSON 就把 DOM、事件、
+    编码三件事全排除在外，也顺便给「浏览器拖不动就纯 HTTP 打卡」探路。
+    """
+    for round_no in range(1, 5):
+        try:
+            body = pg.evaluate(
+                JS_POST_JSON,
+                {"u": "verCode", "b": "", "max": 400000, "ct": "application/x-www-form-urlencoded; charset=UTF-8"},
+            )
+        except Exception as error:
+            log(f"tac http r{round_no} 取图失败: {error}")
+            return False
+        cid = _re_first(r'"id":"(SLIDER2_[0-9a-zA-Z]+)"', body)
+        bg = _re_first(r'"backgroundImage":"(data:[^"]+)"', body)
+        piece = _re_first(r'"templateImage":"(data:[^"]+)"', body)
+        if not cid or not bg:
+            log(f"tac http r{round_no}: 响应里没有图 ({len(body)} 字节) {body[:90]!r}")
+            continue
+        edge = find_hole_edge(bg, piece)
+        img = _decode_data_image(bg)
+        width = int(img.shape[1]) if img is not None else 0
+        if edge is None or width <= 0:
+            log(f"tac http r{round_no}: edge={edge} width={width}")
+            continue
+        now = int(time.time() * 1000)
+        dest = round(edge[0], 1)  # bgImageWidth 就报背景自然宽，百分比即 edge/width，无缩放环节
+        track = {
+            "bgImageWidth": width,
+            "bgImageHeight": int(img.shape[0]),
+            "templateImageWidth": 55,
+            "templateImageHeight": 60,
+            "startTime": now,
+            "stopTime": now + 900,
+            "trackList": [
+                {"x": 0, "y": 10, "type": "down", "t": 0},
+                {"x": dest, "y": 10, "type": "move", "t": 800},
+                {"x": dest, "y": 11, "type": "up", "t": 900},
+            ],
+        }
+        # check 收的是 JSON（学校自己发的就是 `{"id":…,"data":"…"}`），表单编码会被 Spring 绑不上
+        # 参数、直接甩回登录页 HTML——踩过一次，日志里只剩一段 `<!DOCTYPE html>`。
+        form = json.dumps({"id": cid, "data": json.dumps(track)})
+        try:
+            res = pg.evaluate(JS_POST_JSON, {"u": "check", "b": form, "max": 260, "ct": "application/json"})
+        except Exception as error:
+            log(f"tac http r{round_no} check 失败: {error}")
+            return False
+        log(f"tac http r{round_no}: edge={dest} w={width} resp={' '.join(str(res).split())[:170]}")
+        if '"code":200' in str(res):
+            return True
+    return False
+
+
 def do_tac(pg) -> bool:
     """Solve the TAC slider: one submission per captcha picture, then reload it."""
     started = time.monotonic()
@@ -592,6 +755,7 @@ def do_tac(pg) -> bool:
     reloads = 0
     last_bg: str | None = None
     repeats = 0
+    ladder = 0
     for attempt in range(1, TAC_MAX_ATTEMPTS + 1):
         if time.monotonic() - started >= TAC_BUDGET:
             log(f"do_tac budget {TAC_BUDGET:.0f}s exhausted after {attempt - 1} attempts")
@@ -634,6 +798,8 @@ def do_tac(pg) -> bool:
         # Identity of the picture, not its URL: TAC hands over a data: URL, so a
         # matching hash means openSliderImage_() gave back artwork we already tried.
         bg = hashlib.md5(src.encode("utf-8")).hexdigest()[:8] if src else None
+        # 我们估的这张图 vs 最新一次取图响应里的图：不一致就是「估的是一道题、提交的另一道题」
+        src_part = "同源" if FETCH and FETCH[-1][1] == bg else f"错位{FETCH[-1][1] if FETCH else '?'}"
         if bg is not None and bg == last_bg:
             repeats += 1
             step = REPEAT_STEPS[(repeats - 1) % len(REPEAT_STEPS)]
@@ -644,6 +810,10 @@ def do_tac(pg) -> bool:
         CHECK.clear()
         REQ.clear()
         TRAFFIC.clear()
+        off = TAC_OFFSET_LADDER[ladder % len(TAC_OFFSET_LADDER)] if TAC_OFFSET_LADDER else 0.0
+        k = TAC_DEST_MULTIPLIERS[ladder % len(TAC_DEST_MULTIPLIERS)]
+        ladder += 1
+        dest = max(4.0, dest * k + off)
         if TAC_DRAG_MODE == "mouse":
             drag_slider(pg, geo["btn"], dest, rng)
         else:
@@ -665,7 +835,8 @@ def do_tac(pg) -> bool:
                 cap_part += f" 请求[{' '.join(dict.fromkeys(TRAFFIC))[:110]}]"
         log(
             f"tac attempt={attempt} D={dest:.1f} est={est}{delta_part}{cap_part} tm={tm_part} "
-            f"piece={piece_kind} nw={geo.get('nw')}{' repeat' if repeats else ''}"
+            f"piece={piece_kind} w={geo.get('off')}/{round(geo['bg']['w'])}"
+            f"{' repeat' if repeats else ''} src={src_part}"
             f" tips={tips or '—'} check={body[:110]}"
         )
         if tac_ok(body):
@@ -1073,8 +1244,13 @@ def main() -> int:
                 [user, pw],
             )
             log(f"filled={filled}")
+            dump_login_js(page)
 
+            dump_login_js(page)  # SDK 由 initTAC 动态加载，这一次它才在 document.scripts 里
             ok = do_tac(page)
+            dump_login_js(page)  # 拖过之后再转一遍：validCaptcha 的真身在 SDK 包里
+            if not ok and os.environ.get("SWUDK_TAC_HTTP_TRY", "").strip():
+                log(f"tac http solve: {tac_http_solve(page)}")
             if not ok:
                 log("TAC failed")
                 return finish(DATA_ERROR, "滑块校验失败", DATA_ERROR)

@@ -533,6 +533,23 @@ def _drive_do_tac(module: ModuleType, srcs: list[str], attempts: int) -> list[fl
     return drags
 
 
+def test_offset_ladder_shifts_each_submission_in_turns() -> None:
+    """阶梯是量「估计器有没有系统偏差」的仪器：按次轮换、可关。
+
+    03:42 的探针 5/5 全 4001，而离线 9/13 —— 要么上报的背景宽度不对（结构性），要么
+    估计有恒定偏移。阶梯让一次登录就同时试出 -40/0/+40 三个方向，哪一档开始通过就说明
+    该往哪边修。空阶梯（默认）必须完全不改变位移。
+    """
+    module = _load_adapter()
+    srcs = [f"data:image/png;base6,{c * 8}" for c in "ABCDEF"]
+
+    module.TAC_OFFSET_LADDER = (-10.0, 10.0)
+    assert _drive_do_tac(module, srcs, attempts=4) == [90.0, 110.0, 90.0, 110.0]
+
+    module.TAC_OFFSET_LADDER = ()
+    assert _drive_do_tac(module, srcs, attempts=2) == [100.0, 100.0]
+
+
 def test_do_tac_walks_a_repeated_picture_off_the_same_distance() -> None:
     """openSliderImage_() 换回同一张图时，不能再拖到同一个像素上。
 
