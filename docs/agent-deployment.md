@@ -152,3 +152,6 @@
 5. 验证通过后 `sudo systemctl enable --now swu-checkin-v4.timer`（21:10 / 21:29 / 21:45 / 22:30 / 23:00 Asia/Shanghai；通知 `swu-checkin-notify.timer` 为 23:35）。
 6. 全程禁止打印 `credentials.env`、`notify.env`、token 或坐标；回滚时停用 v4 timer、恢复备份 unit 并重新 enable 旧 timer。
 ```
+
+> [!NOTE]
+> 若这台机器不需要 TAC 滑块兜底，可改用[纯 HTTP 主线](http-mainline.md)（`swu-checkin-http.service` / `.timer`，`deploy/xgdt/checkin_http.py`）：一轮 3.8 秒、峰值 78 MB，不装 Chromium 浏览器。它与 v4 共用状态文件、`checkin.lock` 与退出码，因此**两套 timer 只启用一个**。
