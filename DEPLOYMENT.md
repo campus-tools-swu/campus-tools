@@ -28,6 +28,8 @@ swu-checkin.service (专用 swu-checkin 用户)
 /var/lib/swu-checkin/status.json + checkin.lock + auth-token-cache + coordinate-history.json
 
 可选：swu-checkin-notify.timer (23:35) → Telegram（Bot API 或 OpenClaw）/ 邮件汇总
+可选：swu-checkin-http.service 的 OnFailure → swu-checkin-notify-alert.service
+      （v4 与 HTTP 兜底**都**失败时立刻报警，不等 23:35；每天最多一条）
 ```
 
 安全边界：
@@ -107,6 +109,8 @@ sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin.service /e
 sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin-probe.service /etc/systemd/system/swu-checkin-probe.service
 sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin-notify.service /etc/systemd/system/swu-checkin-notify.service
 sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin-notify.timer /etc/systemd/system/swu-checkin-notify.timer
+# 只由 OnFailure= 拉起，无需 enable；不装它只是没有即时报警，汇总不受影响
+sudo install -m 0644 /opt/swu-checkin-rust/deploy/systemd/swu-checkin-notify-alert.service /etc/systemd/system/
 ```
 
 若为全新部署（尚未有 `swu-checkin.timer`），写入触发 timer（每日 21:10 / 21:29 / 21:45）：
@@ -186,7 +190,7 @@ sudo swu-checkin-set-credentials --sync-notify
 | `SWUDK_NOTIFY_TARGET` | Telegram 原生会话 ID（纯数字或 `@频道`）或收件邮箱 |
 | `SWUDK_TELEGRAM_BOT_TOKEN` | Telegram 必填。直连 Bot API 需要 `<bot_id>:<secret>`，仅写于 root 私有配置 |
 | `SWUDK_STATE_DIR` | 读取签到状态，默认 `/var/lib/swu-checkin` |
-| `SWUDK_NOTIFY_STATE_DIR` | 专属投递记录目录，默认 `/var/lib/swu-checkin-notify` |
+| `SWUDK_NOTIFY_STATE_DIR` | 专属投递记录目录，默认 `/var/lib/swu-checkin-notify`；`swu-checkin-notify-alert.service` 改用 `/var/lib/swu-checkin-alert`，让「每日一次」的守卫各自独立 |
 | `SWUDK_NOTIFY_DRY_RUN` | 设为 `1` 时仅校验配置与读权限，不联网、不落盘标记 |
 | `SWUDK_NOTIFY_SEND_TIMEOUT` | 发送子进程总超时，默认 120 秒（允许 `30–180` 秒） |
 

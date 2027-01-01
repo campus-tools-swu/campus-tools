@@ -187,3 +187,41 @@ def test_http_line_units_mirror_the_browser_path_without_a_browser():
         assert f"OnCalendar=*-*-* {slot}:00 Asia/Shanghai" in timer
     assert "Persistent=false" in timer
     assert "Unit=swu-checkin-http.service" in timer
+
+
+def test_both_lines_failing_alerts_immediately_without_eating_the_daily_summary() -> None:
+    """两条通路都失败时立刻报警，且报警不许把 23:35 的每日汇总挤掉。
+
+    2027-01-01 的形状是 21:10/21:29/21:45 挂、21:51 成。若即时告警与每日汇总共用
+    同一个「每天只发一次」守卫目录，那条 21:10 的 ❌ 会写掉守卫，随后的 ✅ 汇总
+    被跳过——用户只会看到一条误报且再也收不到结论。守卫按目录隔离，所以两条 unit
+    的 `SWUDK_NOTIFY_STATE_DIR` 必须不同。
+    """
+    http_unit = _read("deploy/systemd/swu-checkin-http.service")
+    assert "OnFailure=swu-checkin-notify-alert.service" in http_unit, "HTTP 兜底再失败就说明两条线都黑了，应立刻报警"
+
+    alert = _read("deploy/systemd/swu-checkin-notify-alert.service")
+    summary = _read("deploy/systemd/swu-checkin-notify.service")
+    alert_dir = re.search(r"Environment=SWUDK_NOTIFY_STATE_DIR=(\S+)", alert)
+    summary_dir = re.search(r"Environment=SWUDK_NOTIFY_STATE_DIR=(\S+)", summary)
+    assert alert_dir and summary_dir, "两条通知 unit 都要显式写出投递记录目录"
+    assert alert_dir.group(1) != summary_dir.group(1), "守卫目录相同 → 报警会吃掉当天的每日汇总"
+    assert "StateDirectory=swu-checkin-alert" in alert
+
+    # 报警读的是同一份状态文件，且权限模型与汇总一致（组读 status.json）
+    assert "Environment=SWUDK_STATE_DIR=/var/lib/swu-checkin" in alert
+    assert "SupplementaryGroups=swu-checkin" in alert
+    assert "ExecStart=/opt/swu-checkin-rust/bin/swu-checkin-notify" in alert
+    for hardening in ("DynamicUser=yes", "ProtectSystem=strict", "NoNewPrivileges=true"):
+        assert hardening in alert, f"新增 unit 不许比 notify 松：缺 {hardening}"
+
+    # 只由 OnFailure= 拉起：没有 [Install]，也没有第二个 timer
+    # 注释里会出现「[Install]」这个词，所以只认段首的 section header
+    assert "\n[Install]" not in alert and "WantedBy=" not in alert, "报警 unit 不该被 enable"
+    assert "swu-checkin-notify-alert" not in _read("deploy/systemd/swu-checkin-notify.timer")
+    assert "swu-checkin-notify-alert" not in _read("deploy/systemd/swu-checkin-http.timer")
+
+    doc = _read("docs/http-mainline.md")
+    assert "OnFailure=swu-checkin-notify-alert.service" in doc, "报警链要写在兜底文档里"
+    assert "/var/lib/swu-checkin-alert" in doc, "独立守卫目录是这套设计的关键，必须解释"
+    assert "swu-checkin-notify-alert.service /etc/systemd/system/" in _read("DEPLOYMENT.md")
