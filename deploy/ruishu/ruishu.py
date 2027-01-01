@@ -30,7 +30,9 @@ Env: SWUDK_USERNAME / SWUDK_PASSWORD (or read from /etc/swu-checkin/credentials.
      SWUDK_TAC_DEST_MULTIPLIERS (逗号分隔的位移乘数, 按尝试轮换, 用于量比例错, default 1.0)
      SWUDK_TAC_SAMPLE_DIR (设置后把每次尝试的真图落盘, 用于离线复盘)
      SWUDK_TAC_DUMP_JS (非空则把登录页里涉及 TAC 校验的脚本片段打日志)
-     SWUDK_TAC_HTTP_TRY (非空则滑块拖败后再用纯 JSON 的 check 接口试 4 次)
+     SWUDK_TAC_HTTP_TRY (非空则滑块拖败后改用纯 JSON 的 check 接口：自己取图、自己估、
+       同一道题连提 SWUDK_TAC_HTTP_OFFSETS 个候选位移，最多 TAC_HTTP_ROUNDS 道题)
+     SWUDK_TAC_HTTP_OFFSETS (逗号分隔的背景像素偏移, 默认 0,-60,60,-30,30)
 """
 
 from __future__ import annotations
@@ -129,6 +131,7 @@ TZ = ZoneInfo("Asia/Shanghai")
 
 CHECK: list = []  # captured /cas/check response bodies
 REQ: list = []  # 拖之后真的发出的 check **请求**（响应可能没回来）——用来区分「SDK 没提交」
+REQ_HEADERS: list = []  # 学校自己那次 check 的头，只打一次：照抄它才能让我们的 POST 也被当成 AJAX
 TRAFFIC: list = []  # 拖拽窗口内页面发出的**所有**请求，用于回答「没提交时 SDK 在干什么」
 FETCH: list = []  # 最近一次取图响应的 (id, 图片 md5)，用来验证「我们估的图」和「提交时的 id」同不同源
 SEEN_URLS: set = set()  # 出现过的 check 端点，只用于一次性确认学校的 URL 形状
@@ -174,6 +177,27 @@ def on_req(r) -> None:
         # (lastTrack.x - firstTrack.x) / bgImageWidth，而 bgImageWidth 是 SDK 在图片 load
         # 回调里用 jQuery 的 bgImg.width() 取的——面板当时藏着就可能是 0 或自然宽 600，
         # 那时我们按 300 折算的位移会被整体判歪，光看 4001 分不出这两种。
+        if not REQ_HEADERS:
+            # 我们自己发的那次 check 被服务器回了一整页登录 HTML，怀疑差在请求头：瑞数只给
+            # XHR 补它那些动态头/参数，而 SDK 用的正是 XMLHttpRequest。把学校那次的头抄下来。
+            try:
+                hdr = {k.lower(): str(v)[:40] for k, v in dict(r.headers).items()}
+            except Exception:
+                hdr = {}
+            skip = {
+                "cookie",
+                "referer",
+                "user-agent",
+                "accept",
+                "accept-encoding",
+                "accept-language",
+                "connection",
+                "host",
+                "content-length",
+                "origin",
+            }
+            REQ_HEADERS.append({k: v for k, v in hdr.items() if k not in skip})
+            log(f"tac submit headers: {REQ_HEADERS[-1]}")
         post = r.post_data or ""
         log(f"tac submit: {post[:96]}")
 
@@ -682,11 +706,34 @@ def dump_login_js(pg) -> None:
         log(f"tac jsdump [{item.get('name')} key={item.get('key')} len={item.get('len')} @{item.get('at')}] {chunk}")
 
 
-JS_POST_JSON = """async (a) => (await (await fetch(a.u, {
-        method: 'POST', credentials: 'same-origin',
-        headers: {'Content-Type': a.ct, 'X-Requested-With': 'XMLHttpRequest'},
-        body: a.b,
-    })).text()).slice(0, a.max)"""
+# 用 XMLHttpRequest 而不是 fetch：SDK 自己就是裸 XHR（tac.common 里的 http()），而瑞数只给
+# XHR 补它那些动态头/参数；fetch 绕在补丁外面，check 会被服务端当成普通页面请求、回一整页
+# 登录 HTML（连试两轮都是）。状态码一并带回来，好分「服务器判否」和「被 WAF 拦下」。
+JS_POST_JSON = """async (a) => new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', a.u, true);
+    xhr.setRequestHeader('Content-Type', a.ct);
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    xhr.onreadystatechange = () => {
+        if (xhr.readyState === XMLHttpRequest.DONE) {
+            resolve(xhr.status + ' ' + String(xhr.responseText || '').slice(0, a.max));
+        }
+    };
+    xhr.onerror = () => resolve('ERR');
+    xhr.send(a.b || null);
+})"""
+
+
+TAC_HTTP_ROUNDS = 3  # 纯 JSON 实验最多换几道题（每道题提一整个偏移阶梯）
+
+
+def http_offsets() -> list:
+    """纯 JSON 实验里对同一道题依次尝试的位移偏移（背景像素）。
+
+    默认第一个就是估计值本身：它要是不通过，后面的偏移就会告诉我们服务端的基准差在哪。
+    """
+    raw = os.environ.get("SWUDK_TAC_HTTP_OFFSETS", "0,-60,60,-30,30")
+    return [float(x) for x in raw.replace(" ", "").split(",") if x]
 
 
 def tac_http_solve(pg) -> bool:
@@ -698,7 +745,7 @@ def tac_http_solve(pg) -> bool:
     `(lastTrack.x - firstTrack.x) / bgImageWidth` 一个式子。自己发 JSON 就把 DOM、事件、
     编码三件事全排除在外，也顺便给「浏览器拖不动就纯 HTTP 打卡」探路。
     """
-    for round_no in range(1, 5):
+    for round_no in range(1, TAC_HTTP_ROUNDS + 1):
         try:
             body = pg.evaluate(
                 JS_POST_JSON,
@@ -720,32 +767,60 @@ def tac_http_solve(pg) -> bool:
             log(f"tac http r{round_no}: edge={edge} width={width}")
             continue
         now = int(time.time() * 1000)
-        dest = round(edge[0], 1)  # bgImageWidth 就报背景自然宽，百分比即 edge/width，无缩放环节
-        track = {
-            "bgImageWidth": width,
-            "bgImageHeight": int(img.shape[0]),
-            "templateImageWidth": 55,
-            "templateImageHeight": 60,
-            "startTime": now,
-            "stopTime": now + 900,
-            "trackList": [
-                {"x": 0, "y": 10, "type": "down", "t": 0},
-                {"x": dest, "y": 10, "type": "move", "t": 800},
-                {"x": dest, "y": 11, "type": "up", "t": 900},
-            ],
-        }
-        # check 收的是 JSON（学校自己发的就是 `{"id":…,"data":"…"}`），表单编码会被 Spring 绑不上
-        # 参数、直接甩回登录页 HTML——踩过一次，日志里只剩一段 `<!DOCTYPE html>`。
-        form = json.dumps({"id": cid, "data": json.dumps(track)})
-        try:
-            res = pg.evaluate(JS_POST_JSON, {"u": "check", "b": form, "max": 260, "ct": "application/json"})
-        except Exception as error:
-            log(f"tac http r{round_no} check 失败: {error}")
-            return False
-        log(f"tac http r{round_no}: edge={dest} w={width} resp={' '.join(str(res).split())[:170]}")
-        if '"code":200' in str(res):
-            return True
+        # 同一道题连提几个候选位移。之所以要这么问：04:22 探针的 05/09 两组图，离线复核 x
+        # 误差是 0 px，服务端照样回 4001——拒绝与精度无关，是我们对它「拿什么当基准」的理解
+        # 差了一个固定量。自己发 JSON 就能拿同一道题把它扫出来。
+        for off in http_offsets():
+            dest = round(edge[0] + off, 1)  # bgImageWidth 报自然宽 ⇒ 百分比 = dest/width
+            track = {
+                "bgImageWidth": width,
+                "bgImageHeight": int(img.shape[0]),
+                "templateImageWidth": 55,
+                "templateImageHeight": 60,
+                "startTime": now,
+                "stopTime": now + 900,
+                "trackList": [
+                    {"x": 0, "y": 10, "type": "down", "t": 0},
+                    {"x": dest, "y": 10, "type": "move", "t": 800},
+                    {"x": dest, "y": 11, "type": "up", "t": 900},
+                ],
+            }
+            # check 收的是 JSON（学校自己发的就是 `{"id":…,"data":"…"}`）；表单编码会被 Spring
+            # 绑不上参数、直接甩回登录页 HTML——踩过一次，日志里只剩一段 `<!DOCTYPE html>`。
+            form = json.dumps({"id": cid, "data": json.dumps(track)})
+            try:
+                res = pg.evaluate(JS_POST_JSON, {"u": "check", "b": form, "max": 200, "ct": "application/json"})
+            except Exception as error:
+                log(f"tac http r{round_no} check 失败: {error}")
+                return False
+            passed = '"code":200' in str(res)
+            if passed:
+                # 学校页面本来也是这么收尾的：validSuccess 里 `submitCode(res.data.token)`，
+                # 那个全局函数把密码用 CryptoJS 加密后再提 #loginForm。既然 check 是我们自己
+                # 发的，这一步也得我们替它调，否则表单还压在页面上没走。
+                token = _re_first(r'"token":"(SLIDER2_[0-9a-zA-Z]+)"', str(res))
+                sent = pg.evaluate(
+                    "([t]) => (typeof window.submitCode === 'function'"
+                    " ? (window.submitCode(t), 'submitted') : 'no-submitCode')",
+                    [token or ""],
+                )
+                log(f"tac http PASS off={off:+.0f} dest={dest} token={bool(token)} submit={sent}")
+            else:
+                log(
+                    f"tac http r{round_no} off={off:+.0f} dest={dest} w={width} resp={' '.join(str(res).split())[:150]}"
+                )
+            if passed:
+                return True
     return False
+
+
+def wait_leave_login(page, rounds: int = 24, step_ms: int = 500) -> bool:
+    """等 CAS 登录页自己跳走（滑块成功后由页面的 submitCode 触发）。"""
+    for _ in range(rounds):
+        if "/cas/login" not in page.url:
+            return True
+        page.wait_for_timeout(step_ms)
+    return "/cas/login" not in page.url
 
 
 def do_tac(pg) -> bool:
@@ -1250,18 +1325,35 @@ def main() -> int:
             ok = do_tac(page)
             dump_login_js(page)  # 拖过之后再转一遍：validCaptcha 的真身在 SDK 包里
             if not ok and os.environ.get("SWUDK_TAC_HTTP_TRY", "").strip():
-                log(f"tac http solve: {tac_http_solve(page)}")
+                ok = tac_http_solve(page)
+                log(f"tac http solve: {ok}")
             if not ok:
                 log("TAC failed")
                 return finish(DATA_ERROR, "滑块校验失败", DATA_ERROR)
 
-            # The page submits #loginForm itself on TAC success; give it a moment
-            # and make sure the browser leaves the CAS login page before going on.
-            try:
-                page.evaluate("() => { try { document.getElementById('loginForm').submit(); } catch (e) {} }")
-            except Exception:
-                pass
-            page.wait_for_timeout(4000)
+            # TAC 成功后 SDK 自己会 `submitCode(res.data.token)` 提交表单，这里**不要再抢**：
+            # 以前这里是 `document.getElementById('loginForm').submit()`，而 `HTMLFormElement
+            # .submit()` 不触发 submit 事件——学校挂在表单上的处理器（用 CryptoJS 把密码加密
+            # 后才发出去）直接被跳过，CAS 收到明文密码，登录失败又把我们退回 /cas/login。
+            # 04:36 的探针就是这样：滑块过了，`app origin` 却还是 cas/login，业务 XHR 全 http=0。
+            left = wait_leave_login(page)
+            log(f"left login page={left} path={urllib.parse.urlparse(page.url).path}")
+            if not left:
+                # 还停在登录页才补一刀：requestSubmit 会走 submit 事件，保留学校的加密处理
+                try:
+                    page.evaluate(
+                        "() => { const f = document.getElementById('loginForm');"
+                        " if (!f) return 'noform';"
+                        " if (typeof f.requestSubmit === 'function') { f.requestSubmit(); }"
+                        " else if (window.jQuery) { window.jQuery(f).submit(); }"
+                        " else { f.submit(); }"
+                        " return 'asked'; }"
+                    )
+                except Exception:
+                    pass
+                left = wait_leave_login(page, rounds=8)
+                log(f"left login page after requestSubmit={left}")
+            page.wait_for_timeout(2000)
 
             # Go to the app; the CAS redirect chain finishes there.
             page.goto(APP_URL, wait_until="domcontentloaded")

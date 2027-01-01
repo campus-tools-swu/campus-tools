@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -640,6 +641,90 @@ def test_find_hole_template_rejects_unusable_inputs() -> None:
     assert module.find_hole_template(bg_src, {"not": "a string"}) is None  # 假 page 回的是几何字典
     assert module.find_hole_template("data:image/png;base64,%%%", piece_src) is None
     assert module.find_hole_template(piece_src, bg_src) is None  # 滑块图比背景大 -> 不猜
+
+
+def test_http_solver_sweeps_candidates_on_one_captcha() -> None:
+    """纯 JSON 通路：同一道题连提几个候选位移，谁过就收手。
+
+    04:22 探针的 05/09 两组图，离线复核 x 误差 0 px 却照样 4001——拒绝与精度无关。既然
+    check 我们已经能用 JSON 直提，就别每轮换一道新题去猜，拿同一张图把「服务端基准差多少」
+    一次扫出来。
+    """
+    module = _load_adapter()
+    bg = "data:image/jpeg;base64," + base64.b64encode((TAC_SAMPLES / "01-bg.jpg").read_bytes()).decode()
+    module.find_hole_edge = lambda _bg, _piece: (200.0, 40.0, 1.0)
+
+    class _HttpPage:
+        def __init__(self, pass_at: int) -> None:
+            self.pass_at = pass_at
+            self.dests: list = []
+            self.widths: list = []
+            self.content_types: set = set()
+            self.submits: list = []
+
+        def evaluate(self, script, arg=None):  # noqa: ARG002
+            if not isinstance(arg, dict) or not isinstance(arg.get("u"), str):
+                # 校验通过后由我们替页面调 submitCode(token)
+                self.submits.append(arg)
+                return "submitted"
+            if arg["u"] == "verCode":
+                return f'{{"id":"SLIDER2_x","backgroundImage":"{bg}","templateImage":"{bg}"}}'
+            track = json.loads(json.loads(arg["b"])["data"])
+            self.dests.append(track["trackList"][-1]["x"])
+            self.widths.append(track["bgImageWidth"])
+            self.content_types.add(arg["ct"])
+            ok = len(self.dests) == self.pass_at
+            return '{"code":200,"data":{"token":"t"}}' if ok else '{"code":4001}'
+
+    os.environ["SWUDK_TAC_HTTP_OFFSETS"] = "0,10,-10"
+    try:
+        page = _HttpPage(pass_at=2)
+        assert module.tac_http_solve(page) is True
+        assert page.dests == [200.0, 210.0], "第二个候选通过就该收手，别把这道题的额度用完"
+        assert page.widths[0] == 600, "上报的背景宽就是图片自然宽，中间不许有缩放环节"
+        assert page.content_types == {"application/json"}, "check 只认 JSON 体（表单会被甩回登录页）"
+        assert page.submits == [[""]], "token 要交给页面自己的 submitCode，表单才会走加密提交"
+
+        # 一次都不过时：每个 id 提满偏移阶梯，然后换新图，绝不把同一道题无限重试
+        page = _HttpPage(pass_at=999)
+        assert module.tac_http_solve(page) is False
+        assert len(page.dests) == module.TAC_HTTP_ROUNDS * 3
+    finally:
+        del os.environ["SWUDK_TAC_HTTP_OFFSETS"]
+
+    assert module.http_offsets() == [0.0, -60.0, 60.0, -30.0, 30.0]
+
+
+def test_wait_leave_login_polls_until_the_cas_page_is_gone() -> None:
+    """滑块成功后表单由页面自己提交，我们只等它跳走。
+
+    老代码在这里 `loginForm.submit()`，而 `HTMLFormElement.submit()` **不触发 submit 事件**：
+    学校挂在表单上的 CryptoJS 密码加密被跳过，CAS 收到明文，登录失败又退回 /cas/login
+    （04:36 探针：滑块过了、`app origin` 仍是 cas/login、业务 XHR 全 http=0）。所以补提交
+    必须走 requestSubmit / jQuery 这种触发事件的方式。
+    """
+    import inspect
+
+    module = _load_adapter()
+
+    class _Page:
+        def __init__(self, urls: list[str]) -> None:
+            self.urls = urls
+            self.ticks = 0
+
+        @property
+        def url(self) -> str:
+            return self.urls[min(self.ticks, len(self.urls) - 1)]
+
+        def wait_for_timeout(self, ms: int) -> None:  # noqa: ARG002
+            self.ticks += 1
+
+    assert module.wait_leave_login(_Page(["https://uaaap.swu.edu.cn/cas/login?ticket=x", "https://ywtb.swu.edu.cn/a"]))
+    assert module.wait_leave_login(_Page(["https://uaaap.swu.edu.cn/cas/login"] * 40), rounds=3, step_ms=1) is False
+
+    source = inspect.getsource(module)
+    assert "requestSubmit" in source, "补提交要走 submit 事件，否则学校的密码加密处理器被跳过"
+    assert '.submit()"}' not in source, "不要再直接调 HTMLFormElement.submit()：它不触发 submit 事件"
 
 
 def test_drag_dispatches_onto_the_element_instead_of_a_screen_point() -> None:

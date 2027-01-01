@@ -29,10 +29,41 @@
 
    用**比值**而不是绝对差（绝对差会偏向高彩度的花丛：9/13 vs 8/13），洞外彩度低于 `SWUDK_TAC_EDGE_MIN_RING_CHROMA`（默认 4）处判不可判（天空、水面里这条线索本就无效）。小图是 **110×360 的全高画布**，其 alpha 包围盒直接给出洞的 y，二维搜索因此降成一维（`SWUDK_TAC_EDGE_Y_SLACK` 留 3 行渲染余量）。13 张有人工真值的图上 **±12 px 命中 9 张、中位误差 8 px**，同一套形态学下旧色域掩膜只有 **1/15**。
 5. **不再做多路一致门控**：`Canny` + `TM_CCOEFF_NORMED`（`ddddocr.slide_match` 那条路线）在学校这批图上只有 **0.07–0.16** 分——洞是灰罩、小图是原图内容，边缘根本不同源，所以社区说的「七成把握」在这里不成立。它此前还拿过否决权：01:23 的探针里一轮 15 张只拖了 1 次（噪声级模板读数连挡 14 次）。现在掩膜与模板只写进日志做**漂移对照**（`delta=` 是左边缘估计与旧掩膜之差，突然变大说明学校换了渲染方式），提交一律用彩度估计。
-6. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
-7. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
-8. **抓不到响应不算被拒**：拖完之后等 `/cas/check` 的窗口是 `SWUDK_TAC_CHECK_WAIT`（默认 8 秒，抓到就立刻返回）。2027-01-01 的 15 连败里有 10 次是**空捕获**——4 秒窗口等不到响应，看起来和被拒一模一样；同一晚还出现四次**距离完全相同**的尝试（`D=106.2` 三次、`D=26.8` 三次），因为 `openSliderImage_()` 有时把同一张图换回来。适配器现在按背景 data URL 的哈希认图，换回旧图就把目标点按 5/−5/10/−10/15 像素错开，日志里多带 `bg=<hash>` 与 `repeat` 便于事后核对。
-9. **已成功即跳过**：五个时点里任一记成成功终态（`1`/`2`/`5`）后，后续时点读到当日已有成功记录就直接退出 0，不再重复登录学校接口；`SWUDK_SKIP_IF_DONE=0` 可关掉该兜底。
+6. **拖的是「真画出来的那一份」，而且是派发事件不是移鼠标**：登录页的 carousel 有多个面板，滑块
+   所在面板要由 `openSliderImage_()` 去掉 `slidenone` 才露出来，而这个函数**每次调用都
+   `initTAC()` 新建一份 TAC 实例**（`{requestCaptchaDataUrl: "verCode", validCaptchaUrl: "check",
+   validFail: tac.reloadCaptcha()}`）。真鼠标实测 9 次里 **6 次连请求都没发出**，
+   `elementsFromPoint(按钮中心)` 报的是 `slidemodal1 < IMG < active < carousel-inner`——鼠标被别的
+   面板接走，SDK 的 `down()` 根本没跑（而 `nbtn=1`，页面只有一份按钮，所以不是重复 id，是那份当时
+   不在前台）。现在元素一律用 `querySelectorAll` + 中心点命中测试挑「命中的确是自己」的那份，拖拽改成
+   在按钮元素上 `dispatchEvent(new MouseEvent(...))`、move/up 打在 window 上（SDK 就注册在那儿），
+   rect 在派发那一刻重取（轮播会把它挪走）。`SWUDK_TAC_DRAG_MODE=mouse` 可切回真鼠标做 A/B。
+7. **滑块过了别急着 `form.submit()`**：`HTMLFormElement.submit()` **不触发 submit 事件**，学校挂在
+   表单上的处理器（用 CryptoJS 把密码加密后才发）被整个跳过，CAS 收到明文又把浏览器退回
+   `/cas/login`。04:36 之前正是这样：`/cas/check` 已经 200，业务 XHR 却全 `http=0`（因为还在
+   CAS 域上）。现在等页面自己跳（SDK 的 `validSuccess` 会 `submitCode(token)`），最多 12 秒没跳
+   才用 `requestSubmit()` 补一刀（它触发 submit 事件）。
+8. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
+9. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
+10. **抓不到响应不算被拒**：拖完之后等 `/cas/check` 的窗口是 `SWUDK_TAC_CHECK_WAIT`（默认 8 秒，抓到就立刻返回）。2027-01-01 的 15 连败里有 10 次是**空捕获**——4 秒窗口等不到响应，看起来和被拒一模一样；同一晚还出现四次**距离完全相同**的尝试（`D=106.2` 三次、`D=26.8` 三次），因为 `openSliderImage_()` 有时把同一张图换回来。适配器现在按背景 data URL 的哈希认图，换回旧图就把目标点按 5/−5/10/−10/15 像素错开，日志里多带 `bg=<hash>` 与 `repeat` 便于事后核对。
+11. **已成功即跳过**：五个时点里任一记成成功终态（`1`/`2`/`5`）后，后续时点读到当日已有成功记录就直接退出 0，不再重复登录学校接口；`SWUDK_SKIP_IF_DONE=0` 可关掉该兜底。
+
+## 线上验证（2027-01-02 凌晨）
+
+改完之后第一次真正过滑块：`attempt=1 D=231.5`、`attempt=5 D=112.0`、`attempt=10 D=128.5` 三次
+`/cas/check` 返回 `{"code":200,"data":{"token":"SLIDER2_…"}}`，SDK 的提示是「验证成功,耗时0.5秒」；
+补上第 7 条之后整条链路走通，`status.json` 记到 `code=2 已签到`。
+
+**还没到离线水平**：近三次登录 23 次提交里过 3 次（≈13 %），而离线是 ±12 px 命中 9/13。差的这一截
+指向同一个还没量到的数——SDK 上报的 `bgImageWidth`（判定式的分母）。它存在实例闭包里，请求体的
+`data` 又是学校自定义的编码（`{"id":"SLIDER2_…","data":"qbiW…"}`，不是 JSON 轨迹），从外面看不见；
+`Function.prototype.bind` 探针（混淆包不走 bind）和 `isPrintLog`（被混淆进闭包，
+`typeof window.isPrintLog === 'undefined'`）、`jQuery.fn.width` 包装（这个包不经过它）三次都没抓到。
+下一步最省事的办法是拿一个已知答案的图连续提交几个不同位移，把有效容错窗反标定出来。
+
+另外记录两个实测事实，免得下次又被绕进去：`/cas/check` 收的是 **JSON 体** `{"id":…,"data":"…"}`
+（表单编码会被 Spring 绑不上参数、直接甩回登录页 HTML）；`4001 / 基础校验失败` 是 tianai 的通用失败
+`BASIC_CHECK_FAIL`，具体原因（背景宽度错、轨迹为空）在这些响应里看不出来。
 
 ## 接口契约（2026-12-31 实测）
 
