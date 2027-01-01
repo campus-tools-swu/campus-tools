@@ -25,6 +25,7 @@ Env: SWUDK_USERNAME / SWUDK_PASSWORD (or read from /etc/swu-checkin/credentials.
      SWUDK_TAC_TM_MIN_SCORE (仅日志参考：模板分数低于它说明路线失效, default 0.35)
      SWUDK_TAC_EDGE_MIN_RING_CHROMA (洞外一圈彩度低于此值则不可判, default 4)
      SWUDK_TAC_EDGE_Y_SLACK (洞顶 y 相对 alpha 的容差行数, default 3)
+     SWUDK_TAC_DRAG_MODE (js = 在元素上派发事件, mouse = Playwright 真鼠标, default js)
      SWUDK_TAC_SAMPLE_DIR (设置后把每次尝试的真图落盘, 用于离线复盘)
 """
 
@@ -92,6 +93,8 @@ TAC_TM_MIN_SCORE = float(os.environ.get("SWUDK_TAC_TM_MIN_SCORE", "0.35"))
 TAC_EDGE_MIN_RING_CHROMA = float(os.environ.get("SWUDK_TAC_EDGE_MIN_RING_CHROMA", "4"))
 # alpha 顶边即洞的顶边，只允许几行渲染误差；放开就等于把二维搜索放回搜索空间
 TAC_EDGE_Y_SLACK = int(os.environ.get("SWUDK_TAC_EDGE_Y_SLACK", "3"))
+# 拖拽通路：js = 在元素上直接派发事件（默认）；mouse = Playwright 真鼠标（留着 A/B）
+TAC_DRAG_MODE = os.environ.get("SWUDK_TAC_DRAG_MODE", "js").strip().lower()
 # 形状补边宽度：必须大于 ring 的膨胀半径（7x7 → 3），否则贴边的形态学会失真
 _EDGE_PAD = 6
 
@@ -513,6 +516,49 @@ def drag_slider(pg, btn: dict, dest: float, rng) -> None:
     pg.mouse.up()
 
 
+# 拖拽改成**直接在元素上派发事件**：03:21 的探针里 nbtn=1（页面只有一份按钮），但按下点
+# 的 elementsFromPoint 常常报 slidemodal1 —— 那份 captcha 所在的面板当时不在前台（登录页
+# 的 carousel 有多个面板），rect 也会在轮播动画里挪走，于是真鼠标被别的面板接走，SDK 的
+# down() 从不执行。派发不过命中测试：坐标由我们自己给，位移就是我们要上报的量。
+JS_DRAG_DISPATCH = (
+    "async (dest) => {"
+    + _JS_PICK
+    + """
+    const btn = pick('#tianai-captcha-slider-move-btn');
+    if (!btn) return 'nobtn';
+    // rect 必须在派发这一刻重取，不能用几秒前探针里那份
+    const r = btn.getBoundingClientRect();
+    const y = r.y + r.height / 2;
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+    const fire = (type, target, x) => target.dispatchEvent(new MouseEvent(type, {
+        bubbles: true, cancelable: true, view: window, button: 0,
+        buttons: type === 'mouseup' ? 0 : 1,
+        clientX: x, clientY: y, pageX: x + window.scrollX, pageY: y + window.scrollY,
+    }));
+    const startX = r.x + r.width / 2;
+    fire('mousedown', btn, startX);
+    await sleep(40 + Math.random() * 50);
+    const steps = 18 + Math.floor(Math.random() * 9);
+    for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        fire('mousemove', window, startX + dest * (1 - Math.pow(1 - t, 3)));
+        await sleep(9 + Math.random() * 18);
+    }
+    fire('mousemove', window, startX + dest + 3 + Math.random() * 4);  // 过冲
+    await sleep(60 + Math.random() * 60);
+    fire('mousemove', window, startX + dest);                          // 回补
+    await sleep(30 + Math.random() * 60);
+    fire('mouseup', window, startX + dest);
+    return steps + ' steps';
+}"""
+)
+
+
+def drag_slider_dispatch(pg, dest: float) -> None:
+    """在页面里直接派发 mousedown/mousemove/mouseup（见 JS_DRAG_DISPATCH 的说明）。"""
+    pg.evaluate(JS_DRAG_DISPATCH, dest)
+
+
 def wait_tac_result(pg, timeout_s: float = 4.0) -> str:
     """Return the first non-empty TAC check body captured after the drag.
 
@@ -592,7 +638,10 @@ def do_tac(pg) -> bool:
         CHECK.clear()
         REQ.clear()
         TRAFFIC.clear()
-        drag_slider(pg, geo["btn"], dest, rng)
+        if TAC_DRAG_MODE == "mouse":
+            drag_slider(pg, geo["btn"], dest, rng)
+        else:
+            drag_slider_dispatch(pg, dest)
         body = wait_tac_result(pg, timeout_s=TAC_CHECK_WAIT)
         tm_part = f"{tm[0]:.1f}/{tm[2]:.2f}" if tm else "None"
         delta_part = f" delta={delta:.1f}" if delta is not None else ""

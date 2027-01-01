@@ -523,10 +523,11 @@ def _drive_do_tac(module: ModuleType, srcs: list[str], attempts: int) -> list[fl
     drags: list[float] = []
     module.TAC_MAX_ATTEMPTS = attempts
     module.TAC_BUDGET = 600.0
+    module.TAC_DRAG_MODE = "js"
     module.find_hole = lambda _src: (120.0, 60.0)
     module.find_hole_edge = lambda _bg, _piece: (120.0, 60.0, 1.0)
     module.slider_drag_distance = lambda _hx, _nw, _sw: 100.0
-    module.drag_slider = lambda pg, btn, dest, rng: drags.append(dest)
+    module.drag_slider_dispatch = lambda pg, dest: drags.append(dest)
     module.wait_tac_result = lambda pg, timeout_s=0.0: ""  # noqa: ARG005
     assert module.do_tac(_TacPage(srcs)) is False
     return drags
@@ -622,6 +623,25 @@ def test_find_hole_template_rejects_unusable_inputs() -> None:
     assert module.find_hole_template(bg_src, {"not": "a string"}) is None  # 假 page 回的是几何字典
     assert module.find_hole_template("data:image/png;base64,%%%", piece_src) is None
     assert module.find_hole_template(piece_src, bg_src) is None  # 滑块图比背景大 -> 不猜
+
+
+def test_drag_dispatches_onto_the_element_instead_of_a_screen_point() -> None:
+    """默认通路必须在元素上派发，不能靠屏幕坐标命中。
+
+    03:21 探针：页面只有一份按钮（`nbtn=1`），但按钮中心点上的 elementsFromPoint 常常报
+    `slidemodal1`（那份 captcha 的面板当时不在前台），真鼠标就被别的面板接走，SDK 的
+    `down()` 从不执行 —— 9 次拖拽里 6 次连请求都没发出。派发绕开命中测试。
+    """
+    import inspect
+
+    module = _load_adapter()
+    assert module.TAC_DRAG_MODE == "js"
+    js = module.JS_DRAG_DISPATCH
+    for event_type in ("mousedown", "mousemove", "mouseup"):
+        assert f"'{event_type}'" in js, event_type
+    assert "getBoundingClientRect()" in js, "rect 必须在派发那一刻重取（轮播会挪走它）"
+    assert "pageX" in js, "SDK 的 getCurrentCoordinate 优先读 event.pageX"
+    assert "drag_slider_dispatch" in inspect.getsource(module.do_tac)
 
 
 def test_tac_waits_for_the_picture_to_load_before_dragging() -> None:
@@ -725,11 +745,12 @@ def _drive_estimate(
     drags: list[float] = []
     module.TAC_MAX_ATTEMPTS = attempts
     module.TAC_BUDGET = 600.0
+    module.TAC_DRAG_MODE = "js"
     module.find_hole = lambda _src: mask_result
     module.find_hole_template = lambda _bg, _piece: tm_result
     module.find_hole_edge = lambda _bg, _piece: edge_result
     module.slider_drag_distance = lambda hole_x, _nw, _sw: hole_x
-    module.drag_slider = lambda pg, btn, dest, rng: drags.append(dest)
+    module.drag_slider_dispatch = lambda pg, dest: drags.append(dest)
     module.wait_tac_result = lambda pg, timeout_s=0.0: ""  # noqa: ARG005
     module.do_tac(_TacPage(["data:image/png;base6,AAAAAAAA"] * attempts))
     return drags
