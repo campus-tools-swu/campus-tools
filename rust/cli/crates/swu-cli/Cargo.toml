@@ -1,8 +1,8 @@
 [package]
 name="swu-cli"
 description="西南大学校园服务命令行客户端"
-repository="https://github.com/matchallcode/swu-cli"
-homepage="https://github.com/matchallcode/swu-cli"
+repository="https://github.com/campus-tools-swu/campus-tools/tree/main/rust/cli"
+homepage="https://github.com/campus-tools-swu/campus-tools"
 version.workspace=true
 edition.workspace=true
 license.workspace=true
