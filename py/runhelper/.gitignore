@@ -1,0 +1,42 @@
+# 运行产物
+data.db
+data.db-shm
+data.db-wal
+*.checkin.sqlite3*
+*.log
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# 前端
+user-portal/node_modules/
+user-portal/dist/
+user-portal/dist-app/
+user-portal/artifacts/
+user-portal/src-tauri/target/
+user-portal/src-tauri/gen/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+.env
+.token_cache
+
+# 本地记录（含个人数据，不要提交）
+records_params_cache.json
+all_records.json
+last_result.json
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 发布打包产物
+_release/
+
+# 打包用 sidecar（PyInstaller 产物，不提交）
+user-portal/src-tauri/binaries/
