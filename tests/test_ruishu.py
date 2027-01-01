@@ -621,6 +621,20 @@ def test_find_hole_template_rejects_unusable_inputs() -> None:
     assert module.find_hole_template(piece_src, bg_src) is None  # 滑块图比背景大 -> 不猜
 
 
+def test_tac_waits_for_the_picture_to_load_before_dragging() -> None:
+    """SDK 在 `bgImg` 的 load 回调里才 `initConfig()` 建 `currentCaptchaData`。
+
+    抢在 load 之前拖，图一 load 就把轨迹连同那份新数据换掉，mouseup 时根本没有可提交的
+    轨迹——02:35 的探针 15 次里只有 2 次抓到 `/cas/check` 响应就是这么来的。而
+    `naturalWidth` 解出头之后就有值，比 load 早，所以就绪信号必须是 `complete`。
+    """
+    import inspect
+
+    module = _load_adapter()
+    assert "complete: !!bg.complete" in module.JS_TAC_GEOMETRY
+    assert 'geo.get("complete")' in inspect.getsource(module.do_tac), "就绪判定漏了 complete"
+
+
 TAC_SAMPLES = Path(__file__).resolve().parent / "fixtures" / "tac"
 
 # 2027-01-02 从生产抓的 15 组真图里挑出的夹具。want 是**人工**在 50 px 网格上读出、

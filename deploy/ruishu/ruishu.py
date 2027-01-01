@@ -414,7 +414,12 @@ JS_TAC_GEOMETRY = """() => {
         const r = el.getBoundingClientRect();
         return {x: r.x, y: r.y, w: r.width, h: r.height};
     };
-    return {nw: bg.naturalWidth || 0, nh: bg.naturalHeight || 0, bg: rect(bg), btn: rect(btn)};
+    // complete 是这条链上最要紧的标志：SDK 在 bgImg 的 load 事件里才 initConfig() 建
+    // currentCaptchaData，图没 load 完就拖，轨迹会连同那份新数据被换掉，mouseup 时根本没有
+    // 可提交的轨迹（实测 15 次里 12 次抓不到 /cas/check 响应）。naturalWidth 解出头之后就
+    // 有值了，比 load 早，所以不能拿它当就绪信号。
+    return {nw: bg.naturalWidth || 0, nh: bg.naturalHeight || 0, complete: !!bg.complete,
+            bg: rect(bg), btn: rect(btn)};
 }"""
 
 
@@ -488,11 +493,14 @@ def do_tac(pg) -> bool:
             break
         pg.evaluate("() => { try { openSliderImage_(); } catch (e) {} }")
         geo = None
-        for _ in range(12):  # up to ~4 s for the new picture to decode
+        for _ in range(12):  # up to ~4 s for the new picture to load
             pg.wait_for_timeout(350)
             geo = pg.evaluate(JS_TAC_GEOMETRY)
-            if geo and geo.get("nw"):
+            if geo and geo.get("nw") and geo.get("complete"):
                 break
+        if geo and geo.get("complete"):
+            # 再给 SDK 的 load 回调一拍：currentCaptchaData 是在那个回调里建起来的
+            pg.wait_for_timeout(250)
         src = pg.evaluate(
             "() => { const b = document.getElementById('tianai-captcha-slider-bg-img'); return b ? b.src : null; }"
         )
@@ -535,8 +543,10 @@ def do_tac(pg) -> bool:
         body = wait_tac_result(pg, timeout_s=TAC_CHECK_WAIT)
         tm_part = f"{tm[0]:.1f}/{tm[2]:.2f}" if tm else "None"
         delta_part = f" delta={delta:.1f}" if delta is not None else ""
+        # cap= 抓到的 /cas/check 响应条数：body 为空时分得清「学校根本没判」和「判了没抓到」
+        cap_part = f" cap={len(CHECK)}"
         log(
-            f"tac attempt={attempt} D={dest:.1f} est={est}{delta_part} tm={tm_part} "
+            f"tac attempt={attempt} D={dest:.1f} est={est}{delta_part}{cap_part} tm={tm_part} "
             f"piece={piece_kind} bg={bg}{' repeat' if repeats else ''} check={body[:110]}"
         )
         if tac_ok(body):
