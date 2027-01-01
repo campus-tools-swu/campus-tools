@@ -1,6 +1,6 @@
 # 快速上手（`v4.0.0`）
 
-自 `v3.0.0` 起，命令行推荐直接使用 **[Releases](https://github.com/campus-tools-swu/campus-tools/releases/latest)** 发布的独立 Rust 原生二进制，无需在本机安装 Python、`uv` 或 `ddddocr`。
+命令行推荐直接使用 **[Releases](https://github.com/campus-tools-swu/campus-tools/releases/latest)** 发布的独立 Rust 原生二进制，无需在本机安装 Python、`uv` 或 `ddddocr`。
 
 - 想由 AI Agent 自动帮你安装与体检：见 **[AI Agent 辅助部署指南](agent-deployment.md)**
 - Windows 桌面 / 免安装版：见 [Windows 桌面版](windows-desktop.md) 或 [Windows 免安装 ZIP](windows-portable.md)
@@ -37,7 +37,7 @@ git checkout v4.0.0
 cargo run --locked -p swu-cli -- --help
 ```
 
-> 历史 Python 参考实现已归档至分支 `archive/python-v2.4.1` 与标签 `v2.4.1`。项目不发布到 PyPI 或 crates.io；请始终从 [campus-tools-swu/campus-tools](https://github.com/campus-tools-swu/campus-tools) 获取源码和发行产物。
+> 项目不发布到 PyPI 或 crates.io；请始终从 [campus-tools-swu/campus-tools](https://github.com/campus-tools-swu/campus-tools) 获取源码和发行产物。
 
 ## 2. 运行只读检查
 
@@ -96,5 +96,5 @@ swu-checkin status --file "$PWD/status.json"
 ## 5. 升级检查
 
 1. 查看 [Releases](https://github.com/campus-tools-swu/campus-tools/releases) 说明并校验新包 `SHA256SUMS.txt`；
-2. 不要把新版本二进制与旧版 `libonnxruntime.so` / `ocr/` 或不同版本的 systemd unit 混用；
+2. 不要把新二进制与升级前留下的 `libonnxruntime.so` / `ocr/` 或旧 systemd unit 混用；
 3. 替换后依次执行 `swu-checkin --version`、`swu-checkin doctor` 与 `swu-checkin probe` 验证只读链路。

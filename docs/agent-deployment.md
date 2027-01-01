@@ -2,6 +2,14 @@
 
 本指南提供可直接复制给 **Antigravity、Claude Code、Codex、OpenClaw、Cursor** 等 AI 编程/运维 Agent 的标准提示词模板。Agent 将自动完成下载核验、兼容性部署、只读探活与回滚保护，减少人工配环境与敲命令出错的风险。
 
+### Linux 先选线（三条线共用状态文件，只启用一套 timer）
+
+| 你的情况 | 用哪条线 | 看哪个场景 |
+| --- | --- | --- |
+| **新服务器**（门户已被瑞数 WAF 拦，现状） | **v4 瑞数**：无头 Chromium + TAC 滑块，`swu-checkin-v4.timer` | **场景六**（生产在用，新装直接照它做） |
+| 不想装浏览器，只要轻量轮询 | 纯 HTTP 主线：`swu-checkin-http.timer`，见 [纯 HTTP 主线](http-mainline.md) | 场景六 末尾附注 |
+| 学校放宽 WAF 后只用 Rust 二进制直连 | Rust 直连：`swu-checkin.timer` | 场景一 |
+
 本仓库干两件事，提示词也分两组：**场景一 ~ 六是自动打卡**（Linux 服务器 / Windows / macOS / Actions），**场景七 ~ 八是步道乐跑**（Linux·macOS 与 Windows，手动上传）。使用前的安全边界两件事共用，见下节。
 
 ---
@@ -19,12 +27,12 @@
 
 ---
 
-## 场景一：Linux 服务器全新部署 / Python → Rust `v4.0.0` 无缝升级
+## 场景一：Linux 服务器部署 Rust 直连线（`v4.0.0`）
 
-适用对象：长期在线 Linux 主机（`x86_64` 或 `aarch64`，systemd 调度）。复制下面整段发给你的 Agent：
+适用对象：长期在线 Linux 主机（`x86_64` 或 `aarch64`，systemd 调度），且学校门户**不拦**纯 Rust 客户端——新服务器一般要先看上面的「Linux 先选线」。复制下面整段发给你的 Agent：
 
 ```text
-请帮我把这台 Linux 服务器上的 swu-checkin 部署（或从旧 Python 版升级）到 campus-tools-swu/campus-tools 官方最新 Rust 版 v4.0.0。请严格遵守以下要求与安全边界：
+请帮我把这台 Linux 服务器上的 swu-checkin 部署到 campus-tools-swu/campus-tools 官方最新 Rust 版 v4.0.0（纯 Rust 直连线）。请严格遵守以下要求与安全边界：
 
 1. 环境侦察（只读，严禁打印敏感值）：
    - 检查 `uname -m`（只支持 x86_64 或 aarch64）、`ldd --version`、`/opt/swu-checkin*`、`/var/lib/swu-checkin*`、`/etc/systemd/system/swu-checkin*` 及当前 timer/service 状态。
@@ -35,7 +43,7 @@
    - 根据 `uname -m` 从 `https://github.com/campus-tools-swu/campus-tools/releases/download/v4.0.0/` 下载 `swu-checkin-4.0.0-linux-<arch>-with-ocr.tar.gz` 与 `SHA256SUMS.txt`。
    - 先用 `sha256sum -c` 核对压缩包外层 SHA-256；解压到 `/opt/swu-checkin-releases/v4.0.0`（属主 `root:root`，权限 `0755`）后，再进入目录执行 `sha256sum -c SHA256SUMS.txt` 校验内层全部文件（含 `bin/swu-checkin`、`lib/libonnxruntime.so`、`ocr/common_old.onnx`、`ocr/charset.json`、`ocr/ocr-manifest.json`）。
    - 用 `sudo ln -sfn` + `sudo mv -Tf` 原子切换软链 `/opt/swu-checkin-rust -> /opt/swu-checkin-releases/v4.0.0`。
-   - 如果是旧版升级：原 `/opt/swu-checkin` Python 目录与软链完整保留不动，方便随时秒级回滚。
+   - 换版本只换软链：旧目录留在 `/opt/swu-checkin-releases/<tag>` 不动，回滚就是把 symlink 指回去，秒级完成。
 
 3. 配置与切换 systemd unit（兼容现有 OpenClaw 通知与直连 Bot API）：
    - 备份现有 `/etc/systemd/system/swu-checkin*.service` 与 `.timer` 到 `/etc/swu-checkin/*.bak-pre-rust`（若尚无备份）。
@@ -58,12 +66,12 @@
 
 ---
 
-## 场景二：Windows 10/11 桌面安装 / 免安装版部署与从 v2.4.1 原地升级
+## 场景二：Windows 10/11 桌面安装（Setup 安装版 / Portable 免安装版）
 
 适用对象：Windows 10/11 x64 个人电脑。复制以下内容发给 Agent（替换你的需求为「安装版」或「免安装版」）：
 
 ```text
-请帮我在当前 Windows x64 电脑上安装（或从旧版 v2.4.1 原地升级）swu-checkin v4.0.0 Rust 原生桌面版（目标：【Setup 安装版 / Portable 免安装版】）。请严格遵守以下要求：
+请帮我在当前 Windows x64 电脑上安装（或原地升级到最新版）swu-checkin v4.0.0 Rust 原生桌面版（目标：【Setup 安装版 / Portable 免安装版】）。请严格遵守以下要求：
 
 1. 下载与完整性校验：
    - 从 `https://github.com/campus-tools-swu/campus-tools/releases/download/v4.0.0/` 下载对应包（`SWUCheckin-4.0.0-win-x64-Setup.exe` 与/或 `SWUCheckin-4.0.0-win-x64-Portable.zip`）及 `SHA256SUMS.txt` 到独立临时目录。
@@ -73,7 +81,7 @@
 2. 升级前停用与数据保护：
    - 检查是否存在正在运行的 `SWUCheckin.exe` 或 `swu-checkin.exe`；若有请先通知我或优雅退出。
    - 检查计划任务 `SWUCheckin-Desktop`（以及是否存在旧脚本 `SWUCheckin-Daily`）。不要删除或修改 `%LOCALAPPDATA%\SWUCheckin\` 下的 `desktop-credentials.dpapi`、`auth-token-cache`、`status.json` 和 `coordinate-history.json`。
-   - **严禁运行旧版 Python 脚本中的 `scripts/windows/uninstall.ps1`**（该脚本会清空 `%LOCALAPPDATA%\SWUCheckin`）。
+   - **严禁随手跑卸载脚本**：它会清空 `%LOCALAPPDATA%\SWUCheckin`，凭据与状态一起没。
    - 如果触发 Windows SmartScreen 拦截（v4.0.0 仍未做 Authenticode 签名），如实说明风险并由我本人决定继续，不要关闭 Defender 或修改安全策略。
 
 3. 安装与离线复核：
@@ -132,14 +140,14 @@
 3. 拉取最近 3 天 `swu-checkin.service` 与 `swu-checkin-notify.service` 的 journald 脱敏日志与 `MemoryPeak` / `CPUUsageNSec`；
 4. 检查 `systemctl list-timers 'swu-checkin*' --all`；
 5. 触发一次只读 `sudo systemctl start swu-checkin-probe.service` 确认当前学校接口与登录链是否正常；
-6. 若发现 Rust 版存在阻塞问题且需要立即回滚，不要犹豫，按我确认后的指示用 `/etc/swu-checkin/*.bak-v2.4.1` 恢复旧 Python unit 并重载，保持当天通知标记不动。
+6. 若发现 Rust 版存在阻塞问题且需要立即回滚，不要犹豫，按我确认后的指示用 `/etc/swu-checkin/*.bak-*` 里我确认过的那份 unit 恢复并重载，保持当天通知标记不动。
 ```
 
 ---
 
 ## 场景六：v4 瑞数 WAF 适配部署（Chromium 方案）
 
-适用对象：门户被瑞数 WAF 拦截、Rust CLI 登录链异常或需要独立验证的 Linux 主机。v4 适配器（`deploy/ruishu/ruishu.py`）用无头 Chromium 完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出；v4 为统一主线，`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式签到入口，状态仍写同一 `/var/lib/swu-checkin/status.json`，通知器无需改动。把这段发给 Agent：
+适用对象：门户被瑞数 WAF 拦截、Rust CLI 登录链异常或需要独立验证的 Linux 主机。v4 适配器（`deploy/ruishu/ruishu.py`）用无头 Chromium 完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出；v4 是当前生产主线，`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式签到入口，状态仍写同一 `/var/lib/swu-checkin/status.json`，通知器无需改动。把这段发给 Agent：
 
 ```text
 请帮我把这台 Linux 服务器部署 swu-checkin v4 瑞数 WAF 适配（deploy/ruishu/ruishu.py + swu-checkin-v4.service）。请严格遵守以下要求与安全边界：
