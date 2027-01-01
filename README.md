@@ -6,7 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/campus-tools-swu/campus-tools)](https://github.com/campus-tools-swu/campus-tools/releases/latest)
 [![License](https://img.shields.io/github/license/campus-tools-swu/campus-tools)](LICENSE)
 
-西南大学钉钉查寝工具，现已正式切换为 **Rust 原生跨平台工作区（`v4.0.0`）**：涵盖独立 Linux/macOS/Windows CLI 与通知器、Slint 原生 Windows 桌面版 / macOS 桌面预览版、Linux systemd timer 与 GitHub Actions 自动调度。全端共用严格 `Fail-Closed` 的认证与签到业务核心，安装包体积相比原 Python 基线缩减 **80%–88%**。
+西南大学钉钉查寝工具，当前形态是 **Rust 原生跨平台工作区（`v4.0.0`）**：涵盖独立 Linux/macOS/Windows CLI 与通知器、Slint 原生 Windows 桌面版 / macOS 桌面预览版、Linux systemd timer 与 GitHub Actions 自动调度。全端共用严格 `Fail-Closed` 的认证与签到业务核心，安装包体积已缩到 **几十 MiB 级**（详见下表）。
 
 > [!IMPORTANT]
 > 这是由 [MatchAll](https://github.com/matchallcode) 独立维护的非官方社区项目，源自 [Sorynthia/swu-checkin](https://github.com/Sorynthia/swu-checkin)。MatchAll 自有源码、原创应用标志和界面线条图标采用非商业许可（根 [`LICENSE`](LICENSE)），桌面端 UI（仅 `crates/swu-desktop`）采用 `Slint Royalty-free 2.0`，上游与三方依赖保留各自开源许可。路线、发布和支持均由当前仓库独立负责；它不代表西南大学、钉钉或原上游作者。
@@ -88,7 +88,7 @@ python3 deploy/lpt/lpt.py verify                                # 5. 结论：�
 
 ## AI Agent 辅助部署（推荐）
 
-想直接让你的 AI Agent（**Antigravity / Claude Code / Codex / OpenClaw / Cursor**）帮你检查环境、下载校验、安装或从旧版无缝升级？
+想直接让你的 AI Agent（**Antigravity / Claude Code / Codex / OpenClaw / Cursor**）帮你检查环境、下载校验并完成安装？
 
 👉 直接打开 **[AI Agent 辅助部署指南（`docs/agent-deployment.md`）](docs/agent-deployment.md)**，复制对应场景的提示词发给你的 Agent 即可（内建安全防泄密、SHA-256 核验、只读 probe 先行与回滚保护规范）。
 
@@ -98,24 +98,24 @@ python3 deploy/lpt/lpt.py verify                                # 5. 结论：�
 
 ## 核心特性与 Rust 架构优化
 
-- **单文件零依赖交付，体积缩减 80%–88%**：Windows 含 OCR 便携版 ≤ 35 MiB、Linux 含 OCR CLI ≤ 25 MiB（零 OCR 版仅 ~2.6 MiB）、macOS `.app` 含 OCR ≤ 35 MiB，彻底无需在终端部署 Python、`uv` 或虚拟环境。
+- **单文件零依赖交付**：Windows 含 OCR 便携版 ≤ 35 MiB、Linux 含 OCR CLI ≤ 25 MiB（零 OCR 版仅 ~2.6 MiB）、macOS `.app` 含 OCR ≤ 35 MiB，彻底无需在终端部署 Python、`uv` 或虚拟环境。
 - **懒加载 OCR 与运行期供应链防篡改**：桌面端与 `with-ocr` CLI 内置 `ddddocr 1.6.1` 同源模型与 `ONNX Runtime 1.23.2`（`OnceLock` 按需懒加载，`status`、`notify` 或已持有有效缓存 token 时完全不加载 ORT），打开模型前强制执行防符号链接句柄检查与 `SHA-256` 校验。
-- **原生桌面与无黑框定时调度**：Windows / macOS 采用 Slint `1.16.1` 中文原生窗口；Windows 通过原生 COM `ITaskService` 探测计划任务并在入口短路 `--scheduled`，彻底消除定时触发控制台黑框，并与 `v2.4.1` 共用安装 ID 和 `%LOCALAPPDATA%\SWUCheckin` 凭据目录。
+- **原生桌面与无黑框定时调度**：Windows / macOS 采用 Slint `1.16.1` 中文原生窗口；Windows 通过原生 COM `ITaskService` 探测计划任务并在入口短路 `--scheduled`，彻底消除定时触发控制台黑框；凭据目录固定在 `%LOCALAPPDATA%\SWUCheckin`。
 - **内置无浏览器应急授权（CLI / 桌面端）**：CLI 新增 `qr-login`（纯终端 UTF-8 二维码扫码，单次上限 120 秒）与 `import-cookie`（适配 Safari 与短信/邮箱验证码登录，仅内存提取白名单 CAS Cookie 换取令牌后立即丢弃），Windows / macOS 桌面端内置「钉钉扫码登录」、「导入令牌/Cookie…」与「清除临时令牌」。均纯 HTTPS 直连并校验 `student_id == SWUDK_USERNAME`，绝不自动读取系统浏览器 Cookie 数据库；所得 `fighter-auth-token` 实测有效期约 **2 小时**，仅作学校统一认证故障期应急，日常定时仍应使用账号密码。
 - **v4 瑞数 WAF 适配（Chromium 方案）**：`deploy/ruishu/ruishu.py` 启动无头 Chromium 完成 CAS 登录（TAC 滑块由 OpenCV 孔检测定位），进入 EMAP 应用页后经页面自身 jQuery 发出业务请求（天然带瑞数签名）；复用 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`，与 Rust CLI 共存互不替换，详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
-- **跨版本兼容与安全边界**：
+- **状态文件与安全边界**：
   - 提交后严格回读学校接口确认，HTTP 200 不会直接判为成功；
   - 动态发现并校验 SWU OAuth/CAS 登录链，异常主机/重定向/结构均 Fail-Closed；
   - 日志全脱敏，严禁输出账号、密码、验证码、token、ticket、OAuth 回调或宿舍坐标；
-  - Rust 与 Python `v2.4.1` 共享同一套 `status.json`（`0640`）、`coordinate-history.json`（`0600`）、`auth-token-cache` 和跨进程锁（POSIX `flock` / Windows `LockFileEx`），支持无缝升级与分钟级回滚。
+  - 所有实现共用同一套 `status.json`（`0640`）、`coordinate-history.json`（`0600`）、`auth-token-cache` 与跨进程锁（POSIX `flock` / Windows `LockFileEx`），因此换线、回滚都不动状态。
 
 ---
 
 ## 版本与下载
 
-> 仓库已于 2027-01-01 从 `matchallcode/swu-checkin` transfer 并改名为 `campus-tools-swu/campus-tools`；旧地址与旧 release 资产链接均已 **301** 重定向，21 个历史 release（含最后一个 APK `SWUCheckin-2.0.3-android.apk`，随 v3.1.1 发布）都保留。
+> 仓库已于 2027-01-01 从 `matchallcode/swu-checkin` transfer 并改名为 `campus-tools-swu/campus-tools`；旧地址与旧 release 资产链接均已 **301** 重定向，历史 release（含最后一个 APK `SWUCheckin-2.0.3-android.apk`，随 v3.1.1 发布）都保留。
 
-当前源码与最新正式版为 **`v4.0.0 · MatchAll`**，下载见 **[Latest Release](https://github.com/campus-tools-swu/campus-tools/releases/latest)**，完整变更与修复细节见 **[v4.0.0 发布说明](docs/releases/v4.0.0.md)**、[v3.1.0 发布说明](docs/releases/v3.1.0.md)、[v3.0.1 发布说明](docs/releases/v3.0.1.md) 与 [v3.0.0 发布说明](docs/releases/v3.0.0.md)。末代 Python 实现与历史脚本已归档至分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v2.4.1)（连同 `rust-v2.4.1-pre.1` 作为历史/回滚归档保留）。
+当前源码与最新正式版为 **`v4.0.0 · MatchAll`**，下载见 **[Latest Release](https://github.com/campus-tools-swu/campus-tools/releases/latest)**，完整变更与修复细节见 **[v4.0.0 发布说明](docs/releases/v4.0.0.md)**（更早版本的说明在 [`docs/releases/`](docs/releases/) 留档）。
 
 | 平台 | 推荐下载文件名 | 说明 |
 | --- | --- | --- |
@@ -137,7 +137,7 @@ python3 deploy/lpt/lpt.py verify                                # 5. 结论：�
 | --- | --- | --- |
 | 想让 AI Agent 全自动帮你部署 | [AI Agent 辅助部署](docs/agent-deployment.md) | 复制提示词即可安全完成下载校验、部署/升级与只读探活 |
 | 先在本机验证账号与接口 | [快速上手（CLI）](docs/quickstart.md) | 下载单文件 CLI 或从源码编译，`setup` / `probe` 只读检查后再正式 `run` |
-| 长期在线 Linux 主机 | [Linux systemd 部署](DEPLOYMENT.md) | Rust 原生二进制、`GLIBC_<=2.28`、隔离权限、晚间三次调度、可选 Telegram/邮件汇总 |
+| 长期在线 Linux 主机 | [Linux systemd 部署](DEPLOYMENT.md) | Rust 原生二进制、`GLIBC_<=2.28`、隔离权限、开窗内多次调度、可选 Telegram/邮件汇总 |
 | Windows 中文窗口 / 自动任务 | [Windows 桌面版](docs/windows-desktop.md) | 独立 EXE（≤ 35 MiB）、默认不联网、无黑框 `--scheduled`、可原地升级 |
 | macOS 中文窗口预览 | [macOS 桌面预览](docs/macos-desktop.md) | 原生分架构 `.app`、系统钥匙串保存、无后台任务、ad-hoc 未公证 |
 | 门户被瑞数 WAF 拦截 | [瑞数 WAF 适配（v4）](docs/ruishu-waf.md) | 无头 Chromium + OpenCV 过 TAC 滑块，业务请求经页面 jQuery 带瑞数签名，与 Rust 版共存 |
@@ -200,7 +200,7 @@ uv run --locked mypy scripts/release/stage_rust_assets.py scripts/release/verify
 uv lock --check
 ```
 
-开发规范、CI 门禁与 Release 发布流程详见 [开发、CI 与发布](docs/development.md)、[Rust 切换计划](docs/releases/rust-cutover-plan.md) 与 [跨平台验收清单](docs/releases/rust-acceptance-checklist.md)。
+开发规范、CI 门禁与 Release 发布流程详见 [开发、CI 与发布](docs/development.md)、[Rust 切换计划（历史）](docs/releases/rust-cutover-plan.md) 与 [跨平台验收清单](docs/releases/rust-acceptance-checklist.md)。
 
 ---
 
@@ -208,12 +208,12 @@ uv lock --check
 
 - **[AI Agent 辅助部署指南](docs/agent-deployment.md)**：给 AI Agent 使用的标准化安全部署与升级提示词
 - [快速上手](docs/quickstart.md) / [CLI 与状态码参考](docs/cli-reference.md)
-- [Windows 桌面版](docs/windows-desktop.md) / [Windows 免安装版](docs/windows-portable.md) / [旧脚本迁移](docs/windows.md)
+- [Windows 桌面版](docs/windows-desktop.md) / [Windows 免安装版](docs/windows-portable.md) / [Windows 部署脚本（历史）](docs/archive/windows-python.md)
 - [macOS 桌面预览](docs/macos-desktop.md)
 - [服务器部署（systemd）](DEPLOYMENT.md) / [GitHub Actions 指南](GITHUB_ACTIONS.md)
 - [瑞数 WAF 与 TAC 滑块适配（v4）](docs/ruishu-waf.md)：无头 Chromium 过 TAC 滑块、EMAP 业务请求经页面 jQuery
 - [故障排查](docs/troubleshooting.md) / [安全模型](docs/security.md) / [OAuth 登录发现](docs/oauth-login-discovery.md)
-- [v4.0.0 发布说明](docs/releases/v4.0.0.md) · [v3.1.0 发布说明](docs/releases/v3.1.0.md) · [v3.0.1 发布说明](docs/releases/v3.0.1.md) · [v3.0.0 发布说明](docs/releases/v3.0.0.md) · [v2.4.1（末代 Python）](docs/releases/v2.4.1.md) · [Rust 切换计划](docs/releases/rust-cutover-plan.md) · [跨平台验收清单](docs/releases/rust-acceptance-checklist.md)
+- [v4.0.0 发布说明](docs/releases/v4.0.0.md) · 更早版本（`v3.x`、末代 Python `v2.4.1`）见 [`docs/releases/`](docs/releases/)
 - [状态契约](contracts/README.md)：查寝业务码 / 退出码与乐跑记录状态的唯一来源，改实现必须同步改 `tests/test_contracts.py`
 - [仓库布局（单仓库整合后）](docs/repository-layout.md)：`crates/`、`rust/cli/`、`py/happyrun/`、`py/runhelper/` 的职责、导入来源与「一个 Chrome 套件」目标形态
 - [开发、CI 与发布](docs/development.md) / [贡献指南](CONTRIBUTING.md) / [维护与归属](MAINTAINERS.md)

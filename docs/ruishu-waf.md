@@ -92,7 +92,7 @@ unit 要点：专用 `swu-checkin` 用户、`ProtectSystem=strict`、`ProtectHom
 - **可信来源**：凭据交付前校验页面为 `https://` 且 host 属于 `SWUDK_TRUSTED_HOSTS`（默认 `ywtb.swu.edu.cn`、`ehallxgdt.swu.edu.cn`），非可信来源直接中止；
 - **沙箱**：Chromium 保留默认沙箱（不再 `--no-sandbox`），环境不支持沙箱时停止并报告；
 - **请假保护**：提交前读取请假记录，未知（malformed）→ `DATA_ERROR` 拒写，已同意请假 → `OnLeave`（5）不提交；该接口在学工域下 404，此时降级为「未知即跳过」并写日志，不阻断签到；
-- **单写者**：状态写入前对 `checkin.lock` 取 `flock`，已有写者时记 `ProbePending`（6）退出，不与旧版并发写同一文件；
+- **单写者**：状态写入前对 `checkin.lock` 取 `flock`，已有写者时记 `ProbePending`（6）退出，不并发写同一文件；
 - **白名单日志**：日志只输出阶段、非敏感状态与耗时，不打印账号、密码、token、坐标或原始业务 body。
 
 退出码与状态写入：所有终态统一经 `finish(code, message, rc)` —— 先写 `status.json` 再返回进程退出码；`record_status` 失败（磁盘满、权限不足等）时 `finish` 返回 `1`，使 systemd 的 `Result` / `ExecMainStatus` 能反映“状态未写入”的失败，避免当天记录陈旧却显示成功。TAC 总时长预算 `SWUDK_TAC_BUDGET`（默认 240 秒）限制 `do_tac`，耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败）退出，交给后续时点重试；`今日已打卡`（2）与 `不在打卡时段`（0）都返回退出码 0，不把正常情形标成 unit 失败。

@@ -1,6 +1,6 @@
 # CLI 与状态码参考
 
-本文描述 MatchAll 维护的 **4.0.0** Rust 原生 CLI（沿用 `v2.4.1` 契约并包含 `qr-login` / `import-cookie`），CLI 状态码与 JSON schema v1 沿用。下载和版本范围见 [v4.0.0](releases/v4.0.0.md)。图形应用另见 [Windows 桌面](windows-desktop.md)和 [macOS 预览](macos-desktop.md)，它们不提供同一套 CLI 参数。部署时使用同一 tag 的代码与发行包。
+本文描述 MatchAll 维护的 **4.0.0** Rust 原生 CLI（含 `qr-login` / `import-cookie` 应急授权）；业务码与退出码的唯一来源是 [`contracts/checkin-status-v1.json`](../contracts/README.md)。下载和版本范围见 [v4.0.0](releases/v4.0.0.md)。图形应用另见 [Windows 桌面](windows-desktop.md)和 [macOS 预览](macos-desktop.md)，它们不提供同一套 CLI 参数。部署时使用同一 tag 的代码与发行包。
 
 ## 命令
 
@@ -37,7 +37,7 @@ swu-checkin import-token --stdin
 swu-checkin clear-token
 ```
 
-Rust 源码环境可运行 `cargo run --locked -p swu-cli -- --help`。原 Python 兼容包与旧入口已归档至分支 `archive/python-v2.4.1` 与标签 `v2.4.1`。
+Rust 源码环境可运行 `cargo run --locked -p swu-cli -- --help`。
 
 ### 参数与兼容形式
 
@@ -163,4 +163,4 @@ Windows 桌面后端显式使用 `%LOCALAPPDATA%\SWUCheckin` 下的 DPAPI cache 
 
 ## 原生工作区与历史 Python API 归档
 
-`v3.0.0+` 已全面切换为原生 Rust 实现，原 `swu_checkin.*` Python 业务包与兼容 API 已从 `main` 移除并归档至分支 `archive/python-v2.4.1` / 标签 [`v2.4.1`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v2.4.1)。在 `main` 中如需编程或脚本调用，请直接使用原生命令行入口 `swu-checkin run --json` / `swu-checkin probe --json`，或通过 Rust 工作区 crate（`crates/swu-core` 与 `crates/swu-android-ffi`）调用；CLI 与桌面/Android 运行时共用的执行锁、token cache 与状态写入契约见上文说明。
+`main` 上只有 Rust 实现（早期的 `swu_checkin.*` Python 业务包只存在于 `archive/python-v2.4.1` 分支）。如需编程或脚本调用，请直接使用原生命令行入口 `swu-checkin run --json` / `swu-checkin probe --json`，或通过 Rust 工作区 crate（`crates/swu-core`）调用；CLI 与桌面运行时共用的执行锁、token cache 与状态写入契约见上文说明。
