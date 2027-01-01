@@ -1,0 +1,57 @@
+# 即时告警：两条通路（v4 浏览器线 → 纯 HTTP 兜底线）都失败时立刻发一条消息，
+# 不用干等到 23:35 才知道今晚完蛋了。由 swu-checkin-http.service 的 OnFailure=
+# 拉起，因此本 unit 不需要 enable（也不该 enable，没有 timer）。
+#
+# 关键设计：SWUDK_NOTIFY_STATE_DIR 指向 **独立目录**，而不是复用 notify 的那个。
+# 通知 CLI「每天只发一次」的守卫文件 notified-<date> 就落在该目录里；若两条线共用，
+# 第一次失败（例如 21:10）就会把守卫写掉，随后 21:51 成功时 23:35 汇总会被跳过——
+# 2027-01-01 正是这种夜晚（21:10/21:29/21:45 挂、21:51 成），那样只会收到一条 ❌。
+# 分目录后：告警每天最多一条，汇总照常发。别把它们改回同一个目录。
+#
+# 为什么写 /var/lib/private/swu-checkin-alert 而不是 /var/lib/swu-checkin-alert：
+# 本 unit 用 DynamicUser=yes，systemd 把 StateDirectory 实体放在 /var/lib/private/<名>
+# 并在挂载命名空间里做一个符号链接；而 notify CLI 的私有目录校验（state.rs 的
+# PrivateDirectory::open）只对 **/var/lib/swu-checkin-notify 这一个路径**容忍该符号链接
+# （O_NOFOLLOW 打开），换成别的目录名就会以 `notify stage=guard reason=state_error`
+# 失败——2027-01-02 实测。所以这里直接写实体路径：不改 Rust、不用新建静态用户。
+# StateDirectory= 仍写裸名，由 systemd 负责创建并 chown 给本 unit 的动态用户。
+[Unit]
+Description=Alert immediately when both SWU check-in lines failed
+Documentation=https://github.com/campus-tools-swu/campus-tools
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=swu-checkin-alert
+SupplementaryGroups=swu-checkin
+WorkingDirectory=/opt/swu-checkin-rust
+EnvironmentFile=/etc/swu-checkin/notify.env
+Environment=TZ=Asia/Shanghai
+Environment=SWUDK_STATE_DIR=/var/lib/swu-checkin
+Environment=SWUDK_NOTIFY_CHANNEL=telegram
+Environment=SWUDK_NOTIFY_STATE_DIR=/var/lib/private/swu-checkin-alert
+ExecStart=/opt/swu-checkin-rust/bin/swu-checkin-notify
+StateDirectory=swu-checkin-alert
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=210
+KillMode=control-group
+TimeoutStopSec=3
+SendSIGKILL=yes
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# 没有 [Install]：只由 OnFailure= 拉起，不挂 timer、不参与 enable。

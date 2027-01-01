@@ -73,6 +73,24 @@ systemd-analyze verify swu-checkin-v4.service    # 应能解析到 OnFailure 目
 systemctl start swu-checkin-v4.service --wait    # 之后看两条 unit 的 journal
 ```
 
+### 两条线都挂了：即时报警（`OnFailure` → alert unit）
+
+`swu-checkin-http.service` 再带一条 `OnFailure=swu-checkin-notify-alert.service`：v4 与 HTTP **都**失败（两条 unit 依次退非 0）就立刻发一条 Telegram，不用干等到 23:35。
+
+```bash
+sudo install -m 0644 deploy/systemd/swu-checkin-notify-alert.service /etc/systemd/system/
+sudo systemctl daemon-reload
+systemctl cat swu-checkin-http.service | grep OnFailure   # 确认链条末端
+# 演练（会真发一条消息；测完记得删掉当天守卫，否则今晚不再报）
+sudo systemctl start swu-checkin-notify-alert.service
+sudo rm -f /var/lib/swu-checkin-alert/notified-$(TZ=Asia/Shanghai date +%F)*
+```
+
+> [!IMPORTANT]
+> alert unit 的 `SWUDK_NOTIFY_STATE_DIR` 是**独立目录** `/var/lib/private/swu-checkin-alert`（`StateDirectory=swu-checkin-alert` 在 `DynamicUser=` 下的实体位置）。通知 CLI 靠该目录里的 `notified-<date>` 实现「每天只发一次」，两条线共用同一目录的话，第一次失败（如 21:10）就会把守卫写掉，之后 21:51 成功时 23:35 的汇总会被跳过——2027-01-01 正是那种夜晚（21:10/21:29/21:45 挂、21:51 成），共用守卫就只剩一条 ❌ 且永远等不到 ✅。分目录后：**告警每天最多一条，汇总照常发**。
+
+路径必须写 `/var/lib/private/…` 这一份：CLI 的私有目录校验只对 `/var/lib/swu-checkin-notify` 一个路径容忍 `DynamicUser=` 的符号链接，写 `/var/lib/swu-checkin-alert` 会直接 `notify stage=guard reason=state_error`（2027-01-02 实测，已记 issue）。
+
 兜底之所以安全，靠的是三条既有约束：
 
 - **同一把锁**：`checkin_http.py` 与 `ruishu.py` 抢同一把 `SWUDK_LOCK_FILE`（`flock` 非阻塞），不会与浏览器通路并发提交；

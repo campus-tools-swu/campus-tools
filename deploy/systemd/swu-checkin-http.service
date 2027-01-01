@@ -4,6 +4,10 @@ Documentation=https://github.com/campus-tools-swu/campus-tools
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/etc/swu-checkin/credentials.env
+# 这条链的末端：v4 失败才轮到我们（OnFailure），我们再失败就说明两条通路都黑了，
+# 于是立刻报警，不必干等 23:35 的每日汇总。告警 unit 用**独立的守卫目录**，所以
+# 报警不会把汇总的那一条吃掉（详见 swu-checkin-notify-alert.service 的说明）。
+OnFailure=swu-checkin-notify-alert.service
 
 [Service]
 Type=oneshot
