@@ -144,6 +144,18 @@ def acquire_lock() -> int | None:
     return fd
 
 
+def pick_role(choices: tuple) -> str:
+    """多角色时取第一个，但在 journal 里留痕。
+
+    上游在「只有一个角色」时直接用、不会调用到这里；真走到选择分支说明学校给这个
+    账号发了多个应用角色，静默取第一个有猜错的风险，因此宁可留一行日志。只记数量与
+    角色名称，不记角色 ID（一长串十六进制，对排障没帮助）。
+    """
+    if len(choices) > 1:
+        ruishu.log(f"account has {len(choices)} app roles, using the first: {choices[0][1] or '(未命名)'}")
+    return choices[0][0]
+
+
 def run(submit: bool) -> int:
     """读状态（只读）→ 需要时提交 → 写终态。`submit=False` 时只报告，不写状态文件。"""
     started = time.monotonic()
@@ -161,7 +173,7 @@ def run(submit: bool) -> int:
             password_provider=lambda: password,
             captcha_provider=recognize_captcha,
             mode=mode,
-            role_selector=lambda choices: choices[0][0],
+            role_selector=pick_role,
         )
 
     try:

@@ -193,3 +193,18 @@ def test_reason_collapses_and_truncates_the_message() -> None:
     assert module.reason(ValueError("")) == "ValueError"
     long = module.reason(ValueError("x" * 500))
     assert len(long) == 121 and long.endswith("…")
+
+
+def test_pick_role_takes_the_first_but_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    """多角色不能静默猜：上游只在单角色时短路，走到这里就得留一行 journal。"""
+    module = _load_adapter()
+    logged: list[str] = []
+    # ruishu 模块在 sys.modules 里是共享的，用 monkeypatch 才不会把 log 泄漏给后面的用例。
+    monkeypatch.setattr(module.ruishu, "log", logged.append)
+
+    assert module.pick_role((("role-a", "学生"),)) == "role-a"
+    assert logged == []  # 单角色由上游短路，这里也不该吵闹
+
+    assert module.pick_role((("role-a", "学生"), ("role-b", "家长"))) == "role-a"
+    assert len(logged) == 1 and "2 app roles" in logged[0] and "学生" in logged[0]
+    assert "role-a" not in logged[0]  # 角色 ID 对排障没用，不进日志
