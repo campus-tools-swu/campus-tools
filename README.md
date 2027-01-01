@@ -135,6 +135,7 @@ uv lock --check
 - [瑞数 WAF 与 TAC 滑块适配（v4）](docs/ruishu-waf.md)：无头 Chromium 过 TAC 滑块、EMAP 业务请求经页面 jQuery
 - [故障排查](docs/troubleshooting.md) / [安全模型](docs/security.md) / [OAuth 登录发现](docs/oauth-login-discovery.md)
 - [v4.0.0 发布说明](docs/releases/v4.0.0.md) · [v3.1.0 发布说明](docs/releases/v3.1.0.md) · [v3.0.1 发布说明](docs/releases/v3.0.1.md) · [v3.0.0 发布说明](docs/releases/v3.0.0.md) · [v2.4.1（末代 Python）](docs/releases/v2.4.1.md) · [Rust 切换计划](docs/releases/rust-cutover-plan.md) · [跨平台验收清单](docs/releases/rust-acceptance-checklist.md)
+- [仓库布局（单仓库整合后）](docs/repository-layout.md)：`crates/`、`rust/cli/`、`py/happyrun/`、`py/runhelper/` 的职责、导入来源与「一个 Chrome 套件」目标形态
 - [开发、CI 与发布](docs/development.md) / [贡献指南](CONTRIBUTING.md) / [维护与归属](MAINTAINERS.md)
 
 ## 支持、署名与许可证
