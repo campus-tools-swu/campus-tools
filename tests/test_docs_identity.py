@@ -196,3 +196,42 @@ def test_agent_prompts_cover_both_jobs_on_both_platforms() -> None:
     block = doc.split("## 场景六")[1].split("## 场景七")[0]
     numbers = [int(line.split(".", 1)[0]) for line in block.splitlines() if re.match(r"^\d+\. ", line)]
     assert numbers == sorted(set(numbers)), f"场景六的步骤编号必须递增且不重复，实际 {numbers}"
+
+
+# 活文档只讲当前版本（v4.0.0）。旧版（末代 Python `v2.4.1`、`v3.x`）的叙述留在
+# `docs/releases/` 与 `docs/archive/` 里；活文档最多留一条带存档标记的指针，
+# 不再讲「从旧版升级」「无缝升级」这类迁移故事——那是 v3.0.0 时代的事。
+LEGACY_NARRATIVE_BANNED = ("无缝升级", "从旧 Python", "Python → Rust", "已全面切换", "回滚至 Python")
+LEGACY_NARRATIVE_EXEMPT = ("docs/android-client.md", "docs/android-feasibility.md")
+ARCHIVE_MARKERS = ("releases", "archive", "归档", "历史")
+
+
+def test_python_era_windows_guide_lives_in_the_archive() -> None:
+    """末代 Python + `uv` 时代的 Windows 脚本指南已挪进 `docs/archive/`，`docs/` 顶层不留旧版入口。"""
+    assert (REPO / "docs" / "archive" / "windows-python.md").is_file()
+    assert not (REPO / "docs" / "windows.md").exists(), "旧版 Windows 脚本指南应在 docs/archive/ 里，而不是活文档"
+    archive_readme = (REPO / "docs" / "archive" / "README.md").read_text(encoding="utf-8")
+    assert "windows-python.md" in archive_readme, "存档索引要交代这份归档文档的来历"
+
+
+def test_live_docs_stop_narrating_the_python_era() -> None:
+    offenders = [
+        f"{_rel(path)}: {phrase}"
+        for path in _living_files({".md"})
+        if _rel(path) not in LEGACY_NARRATIVE_EXEMPT
+        for phrase in LEGACY_NARRATIVE_BANNED
+        if phrase in path.read_text(encoding="utf-8", errors="ignore")
+    ]
+    assert offenders == [], f"活文档还在讲旧版故事：{offenders}"
+
+
+def test_legacy_version_numbers_only_appear_next_to_an_archive_marker() -> None:
+    """提到 `v2.4.1` 的那一行必须同时交代它是存档/归档，否则就是漏删的旧版表述。"""
+    offenders = [
+        f"{_rel(path)}:{lineno}"
+        for path in _living_files({".md"})
+        if _rel(path) not in LEGACY_NARRATIVE_EXEMPT
+        for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1)
+        if "v2.4.1" in line and not any(marker in line for marker in ARCHIVE_MARKERS)
+    ]
+    assert offenders == [], f"旧版号缺少存档标记：{offenders}"

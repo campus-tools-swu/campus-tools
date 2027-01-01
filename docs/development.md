@@ -4,7 +4,7 @@
 
 ## 1. 版本与分发边界
 
-当前源码面向 [`v4.0.0`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v4.0.0)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **4.0.0**（`channel = "stable"`）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具；Android 手动客户端与模拟器通路已于 2027-01-01 弃用（见第 8 节）。见 [v4.0.0 发布说明](releases/v4.0.0.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/campus-tools-swu/campus-tools/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
+当前源码面向 [`v4.0.0`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v4.0.0)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线都是**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **4.0.0**（`channel = "stable"`）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具；Android 手动客户端与模拟器通路已于 2027-01-01 弃用（见第 8 节）。见 [v4.0.0 发布说明](releases/v4.0.0.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/campus-tools-swu/campus-tools/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
 
 - `Cargo.toml`、`Cargo.lock`、`pyproject.toml` 与 `uv.lock` 的项目版本同步为 **4.0.0**。
 - Windows 安装器 Publisher、EXE 公司信息与 Slint 窗口，以及 macOS 应用信息均显示 **MatchAll**。
@@ -32,7 +32,7 @@ GitHub Release 资产、临时 Actions artifact 和源码 checkout 是不同交�
 | [`scripts/ci/`](../scripts/ci/) | Slint/OCR 边界检查 (`check_slint_boundary.py` / `check_ocr_boundary.py`) |
 | [`scripts/release/`](../scripts/release/)、[`tests/`](../tests/) | `stage_rust_assets.py`（29 包暂存）、版本校验与 Rust/Python 测试套件 |
 
-> 历史 Python 实现（`src/swu_checkin/`、旧打包与 CLI 契约对比工具）已从 `main` 移除，保留于 `archive/python-v2.4.1` 分支及 `v2.4.1` tag 供回滚与溯源。
+> 早期的 Python 参考实现不在 `main` 上：代码留在 `archive/python-v2.4.1` 分支与 `v2.4.1` tag，说明见 [`docs/releases/`](releases/)。日常工作不需要它。
 
 业务修改优先落在共享服务与模型层，不应在 GUI、Actions 或计划任务中复制一套弱化校验的签到实现。正式提交使用学校返回的宿舍信息；程序不测量真实 GPS，不证明本人在寝。不得新增位置伪造、反检测、认证绕过或敏感日志，安全约束见 [安全模型](security.md)。
 
@@ -100,7 +100,7 @@ uv run --locked pytest -q .\tests\test_actions_workflow.py
 cargo test --locked -p swu-platform
 ```
 
-如需在本地离线沙箱校验 Rust Windows 安装包/便携版及从旧 `v2.4.1` 数据目录迁移流程，可运行：
+如需在本地离线沙箱校验 Rust Windows 安装包/便携版以及老数据目录的迁移流程，可运行：
 
 ```powershell
 .\scripts\windows\verify-rust-upgrade.ps1 -PortableZip <PortableZip路径> -ExpectedVersion 4.0.0
@@ -138,9 +138,9 @@ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
 
 `quality` **不包含** 各平台原生桌面或 Release 打包资产的完整构建 job。是否触发原生平台预检由 `release.yml` 与 `release-rust-preflight.yml` 的路径规则统一调度。
 
-## 5. Rust 与多平台协同 Release（`v3.0.0+`）
+## 5. Rust 与多平台协同 Release
 
-自 `v3.0.0` 起，[`release.yml`](../.github/workflows/release.yml) 仅构建与发布**全原生 Rust 交付物**：
+[`release.yml`](../.github/workflows/release.yml) 只构建与发布**全原生 Rust 交付物**：
 
 1. **Preflight（`release-build-verify`）**：在 PR、手动 `workflow_dispatch` 与 `v*` tag push 触发；核验 `pyproject.toml` 与 `Cargo.toml` 版本同步、`docs/releases/v<version>.md` 存在，执行 `pytest` / Ruff / `mypy` / `uv lock --check`，tag 发布时强制要求 `tag` 已合入 `origin/main` 线性历史。
 2. **并行原生构建**：在同一精确 `github.sha` 下通过 `workflow_call(ref)` 协同调度：
@@ -157,7 +157,7 @@ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
 [`windows-desktop-rust.yml`](../.github/workflows/windows-desktop-rust.yml) 构建在 `windows-2022`（`x86_64-pc-windows-msvc`）上执行：
 
 - 使用 [`scripts/windows/build-rust.ps1`](../scripts/windows/build-rust.ps1) 编译 Slint `1.16.1` + Rust 核心，结合固定 SHA-256 的 `onnxruntime.dll`（`1.23.2`）与 `common_old.onnx` / `charset.json`（`ddddocr 1.6.1`）及 Inno Setup `6.7.3`（`swu-checkin-rust.iss`）生成 Setup 与 Portable ZIP（约 20 MiB）。
-- CI 在隔离临时目录解压 Portable ZIP 并验证 `--self-test`、OCR 资产完整性和 `swu-checkin.exe --help`；人工/发布前还可使用 [`scripts/windows/verify-rust-upgrade.ps1`](../scripts/windows/verify-rust-upgrade.ps1) 验证 `--self-test` 与从 Python `v2.4.1` 升级时对 `%LOCALAPPDATA%\SWUCheckin` 凭据目录的完整保留。
+- CI 在隔离临时目录解压 Portable ZIP 并验证 `--self-test`、OCR 资产完整性和 `swu-checkin.exe --help`；人工/发布前还可使用 [`scripts/windows/verify-rust-upgrade.ps1`](../scripts/windows/verify-rust-upgrade.ps1) 在隔离的 `LOCALAPPDATA` 下重复 `--self-test` 与安装/卸载冒烟，确认不会写脏宿主凭据目录。
 - 仍无 Authenticode 签名（`"signature": "unsigned"`），严禁提示用户禁用 SmartScreen；完整验收要求见 [桌面版指南](windows-desktop.md)。
 
 ## 7. 修改与验证记录
