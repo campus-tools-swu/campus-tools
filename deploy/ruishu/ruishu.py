@@ -132,6 +132,7 @@ TZ = ZoneInfo("Asia/Shanghai")
 CHECK: list = []  # captured /cas/check response bodies
 REQ: list = []  # 拖之后真的发出的 check **请求**（响应可能没回来）——用来区分「SDK 没提交」
 REQ_HEADERS: list = []  # 学校自己那次 check 的头，逐头对照用（x-referer 就是这么发现的）
+LAST_POST: list = []  # 最近一次 check 请求体的原文（只留一条），配合 sdk 快照存样本用
 REQ_BODIES: list = []  # 学校自己那次 check 的**完整请求体**：原样重放一次，好分清 500 是 body 不对还是通道不对
 TRAFFIC: list = []  # 拖拽窗口内页面发出的**所有**请求，用于回答「没提交时 SDK 在干什么」
 FETCH: list = []  # 最近一次取图响应的 (id, 图片 md5)，用来验证「我们估的图」和「提交时的 id」同不同源
@@ -202,6 +203,7 @@ def on_req(r) -> None:
             REQ_HEADERS.append({k: v for k, v in hdr.items() if k not in skip})
             log(f"tac submit headers[{len(REQ_HEADERS)}]: {REQ_HEADERS[-1]}")
         post = r.post_data or ""
+        LAST_POST[:] = [post]
         if post and len(REQ_BODIES) < 8:
             REQ_BODIES.append(post)
         log(f"tac submit: {post[:96]}")
@@ -564,6 +566,13 @@ JS_TAC_GEOMETRY = (
         cw: bg.clientWidth,
         complete: !!bg.complete,
         stack: stack,
+        // hit：按钮（或它的子元素）是不是真在自己中心那个点上接事件。false = 面板还没露出来
+        // （登录页的 carousel 在切面板），这时拖，SDK 记了轨迹却不提交——线上 cap=0/0 的那些
+        // attempt 报的栈顶都是 tianai-captcha-bg-img / slidemodal1。
+        hit: (() => {
+            const t = document.elementFromPoint(r2.x + r2.width / 2, r2.y + r2.height / 2);
+            return !!(t && (t === btn || btn.contains(t)));
+        })(),
         nbtn: document.querySelectorAll('#tianai-captcha-slider-move-btn').length,
         bg: rect(bg),
         btn: rect(btn),
@@ -902,6 +911,27 @@ def tac_http_solve(pg) -> bool:
     return False
 
 
+def save_tac_submit(attempt: int, snap: object, dest: float) -> None:
+    """把「SDK 记下的轨迹」和「学校实际发出去的请求体」成对落盘（SWUDK_TAC_SAMPLE_DIR）。
+
+    学校把 `data` 编码成了 `qbiNvWu…` 这种自定义串（我们按官方 JSON 发会被判 500），要把它
+    啃下来，就得有成对的样本：同一行的 `currentCaptchaData`（w / end / 首尾 x）与那份串。
+    """
+    import json as _json
+    import pathlib
+
+    directory = os.environ.get("SWUDK_TAC_SAMPLE_DIR", "").strip()
+    if not directory:
+        return
+    try:
+        root = pathlib.Path(directory)
+        root.mkdir(parents=True, exist_ok=True)
+        payload = {"dest": dest, "snap": snap, "post": LAST_POST[0] if LAST_POST else None}
+        (root / f"{attempt:02d}-submit.json").write_text(_json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # 采样绝不影响主流程
+        pass
+
+
 def wait_leave_login(page, rounds: int = 24, step_ms: int = 500) -> bool:
     """等 CAS 登录页自己跳走（滑块成功后由页面的 submitCode 触发）。"""
     for _ in range(rounds):
@@ -939,6 +969,12 @@ def do_tac(pg) -> bool:
         if geo and geo.get("complete"):
             # 再给 SDK 的 load 回调一拍：currentCaptchaData 是在那个回调里建起来的
             pg.wait_for_timeout(250)
+            # 面板没露出来就别拖（拖了也是白拖：SDK 记轨迹、不提交），等 carousel 切完
+            for _ in range(3):
+                if geo.get("hit") is not False:
+                    break
+                pg.wait_for_timeout(350)
+                geo = pg.evaluate(JS_TAC_GEOMETRY) or geo
         src = pg.evaluate(JS_TAC_BG_SRC)
         hole = find_hole(src) if src else None
         piece = pg.evaluate(JS_TAC_PIECE_SRC)
@@ -999,6 +1035,7 @@ def do_tac(pg) -> bool:
             snap = pg.evaluate(JS_SNAP_REPORT)
         except Exception:
             snap = None
+        save_tac_submit(attempt, snap, dest)
         # tips 是 SDK 自己给用户的结论：区分「页面本地就拒了（没发请求）」和「服务器判否」
         tips = pg.evaluate(
             "() => { const t = document.getElementById('tianai-captcha-tips');"
@@ -1020,7 +1057,7 @@ def do_tac(pg) -> bool:
             f"tac attempt={attempt} D={dest:.1f} est={est}{delta_part}{cap_part} tm={tm_part} "
             f"piece={piece_kind} w={geo.get('off')}/{round(geo['bg']['w'])}"
             f"{' repeat' if repeats else ''} src={src_part}"
-            f" tips={tips or '—'} check={body[:110]}"
+            f" hit={geo.get('hit')} tips={tips or '—'} check={body[:110]}"
         )
         if tac_ok(body):
             log(f"TAC SUCCESS D={dest:.1f}")
