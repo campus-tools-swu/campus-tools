@@ -131,7 +131,8 @@ TZ = ZoneInfo("Asia/Shanghai")
 
 CHECK: list = []  # captured /cas/check response bodies
 REQ: list = []  # 拖之后真的发出的 check **请求**（响应可能没回来）——用来区分「SDK 没提交」
-REQ_HEADERS: list = []  # 学校自己那次 check 的头，只打一次：照抄它才能让我们的 POST 也被当成 AJAX
+REQ_HEADERS: list = []  # 学校自己那次 check 的头，逐头对照用（x-referer 就是这么发现的）
+REQ_BODIES: list = []  # 学校自己那次 check 的**完整请求体**：原样重放一次，好分清 500 是 body 不对还是通道不对
 TRAFFIC: list = []  # 拖拽窗口内页面发出的**所有**请求，用于回答「没提交时 SDK 在干什么」
 FETCH: list = []  # 最近一次取图响应的 (id, 图片 md5)，用来验证「我们估的图」和「提交时的 id」同不同源
 SEEN_URLS: set = set()  # 出现过的 check 端点，只用于一次性确认学校的 URL 形状
@@ -177,16 +178,16 @@ def on_req(r) -> None:
         # (lastTrack.x - firstTrack.x) / bgImageWidth，而 bgImageWidth 是 SDK 在图片 load
         # 回调里用 jQuery 的 bgImg.width() 取的——面板当时藏着就可能是 0 或自然宽 600，
         # 那时我们按 300 折算的位移会被整体判歪，光看 4001 分不出这两种。
-        if not REQ_HEADERS:
-            # 我们自己发的那次 check 被服务器回了一整页登录 HTML，怀疑差在请求头：瑞数只给
-            # XHR 补它那些动态头/参数，而 SDK 用的正是 XMLHttpRequest。把学校那次的头抄下来。
+        # 学校那次 check 为什么拿得到 JSON、我们同一 URL 却拿 500 + 一整页登录 HTML？差异只在
+        # 请求头：这里有学校自己加的 `x-referer`，还有瑞数那个**名字随机**的头（如
+        # `zuy2fawz: aEndj2qAqWxd_...`）。所以学校和我们各打一条，逐头对照。
+        if len(REQ_HEADERS) < 4:
             try:
-                hdr = {k.lower(): str(v)[:40] for k, v in dict(r.headers).items()}
+                hdr = {k.lower(): str(v)[:52] for k, v in dict(r.headers).items()}
             except Exception:
                 hdr = {}
             skip = {
                 "cookie",
-                "referer",
                 "user-agent",
                 "accept",
                 "accept-encoding",
@@ -194,11 +195,15 @@ def on_req(r) -> None:
                 "connection",
                 "host",
                 "content-length",
-                "origin",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform",
             }
             REQ_HEADERS.append({k: v for k, v in hdr.items() if k not in skip})
-            log(f"tac submit headers: {REQ_HEADERS[-1]}")
+            log(f"tac submit headers[{len(REQ_HEADERS)}]: {REQ_HEADERS[-1]}")
         post = r.post_data or ""
+        if post and len(REQ_BODIES) < 8:
+            REQ_BODIES.append(post)
         log(f"tac submit: {post[:96]}")
 
 
@@ -484,9 +489,25 @@ _JS_PICK = """
     // 会拿到第一份，而它常常是隐藏那份——rect 有值但那个点上根本没渲染，于是 mousedown
     // 被浮层接走，SDK 的 down() 从未执行。2027-01-02 实测：9 次拖拽里 6 次连 /cas/check
     // 请求都没发出，按下点报的是 slidemodal1 / tianai-captcha-bg-img。
+    // liveRoot：SDK 构造函数里 `window.currentCaptcha = this`（destroyWindow 才置空），是这
+    // 个混淆包唯一露在外面的入口。学校每点一次滑块就新建一份实例，而旧那份的 DOM 还留在页面上
+    // ——每试一次多一份。从 liveRoot 往下找，才能保证拖到的是「会被提交的那一份」。
+    const liveRoot = (() => {
+        const c = window.currentCaptcha;
+        if (!c) return null;
+        for (const key of ['el', 'boxEl']) {
+            const w = c[key];
+            if (!w) continue;
+            const d = w.dom || (typeof w.get === 'function' ? w.get(0) : null) || (w.length ? w[0] : null);
+            if (d && d.querySelector) return d;
+        }
+        return null;
+    })();
+    window.__liveRoot = liveRoot;
     const pick = (sel) => {
         const all = Array.from(document.querySelectorAll(sel));
-        return all.find((el) => drawnAt(el)) || all[0] || null;
+        const live = liveRoot ? Array.from(liveRoot.querySelectorAll(sel)) : [];
+        return live.find((el) => drawnAt(el)) || all.find((el) => drawnAt(el)) || all[0] || null;
     };
 """
 
@@ -598,6 +619,7 @@ JS_DRAG_DISPATCH = (
     + """
     const btn = pick('#tianai-captcha-slider-move-btn');
     if (!btn) return 'nobtn';
+    window.__dragLive = !!(window.__liveRoot && window.__liveRoot.contains(btn));
     // rect 必须在派发这一刻重取，不能用几秒前探针里那份
     const r = btn.getBoundingClientRect();
     const y = r.y + r.height / 2;
@@ -621,9 +643,42 @@ JS_DRAG_DISPATCH = (
     fire('mousemove', window, startX + dest);                          // 回补
     await sleep(30 + Math.random() * 60);
     fire('mouseup', window, startX + dest);
+    // 提交前把 SDK 自己那份数据扣下来：判定式的分母 bgImageWidth、它记下的首尾轨迹 x，全在
+    // 这里面，而请求体被编码成自定义字符串后从外面看不见。
+    window.__snap = (window.currentCaptcha || {}).currentCaptchaData || null;
     return steps + ' steps';
 }"""
 )
+
+
+# window.currentCaptcha 是 SDK 构造函数里挂上的「最后一次 initTAC 的实例」（tac.min.js 里
+# `window.currentCaptcha = this`，destroyWindow() 才清）。它是混淆包唯一露在外面的入口，
+# 判定式 `(lastTrack.x - firstTrack.x) / bgImageWidth` 里那个分母就只有这里能读到。
+JS_SNAP_REPORT = """() => {
+    const d = window.__snap;
+    if (!d) return null;
+    const t = d.trackList || [];
+    return {w: d.bgImageWidth, h: d.bgImageHeight, end: d.end, n: t.length, live: window.__dragLive,
+            id: String(d.currentCaptchaId || '').slice(8, 20),
+            fx: t.length ? Math.round(t[0].x) : null,
+            lx: t.length ? Math.round(t[t.length - 1].x) : null,
+            mx: Math.round(d.moveX || 0)};
+}"""
+
+
+# up() 的第一句是 destroyEvent（把 window 上的 move/up 监听摘掉），随后 doUp() 里读一个已经
+# 不存在的元素的 offsetWidth 就抛了——监听已摘、endCallback 没跑，于是「轨迹记了 20 多个点、
+# 一个请求都没发」。endCallback 是 SDK 打包并 POST 的那个回调（`data` 的编码也在它里面），
+# 我们自己调它补交一次即可，不必重来一遍拖拽。
+JS_FORCE_SUBMIT = """() => {
+    const c = window.currentCaptcha;
+    if (!c) return 'no-captcha';
+    const d = c.currentCaptchaData;
+    if (!d || !(d.trackList || []).length) return 'no-track';
+    if (typeof c.endCallback !== 'function') return 'no-endCallback';
+    if (!d.stopTime) d.stopTime = new Date();
+    try { c.endCallback(d, c); return 'forced'; } catch (e) { return 'throw:' + e.message; }
+}"""
 
 
 def drag_slider_dispatch(pg, dest: float) -> None:
@@ -707,13 +762,16 @@ def dump_login_js(pg) -> None:
 
 
 # 用 XMLHttpRequest 而不是 fetch：SDK 自己就是裸 XHR（tac.common 里的 http()），而瑞数只给
-# XHR 补它那些动态头/参数；fetch 绕在补丁外面，check 会被服务端当成普通页面请求、回一整页
-# 登录 HTML（连试两轮都是）。状态码一并带回来，好分「服务器判否」和「被 WAF 拦下」。
+# XHR 补它那些动态头/参数；fetch 绕在补丁外面，check 会被当成普通页面请求、回一整页登录 HTML。
+# 换成 XHR 之后拿到了真实状态码 500——不是判否，是请求本身不被认，剩下的差异只在请求头里
+# （见 http_headers）。头做成参数 a.h，不改 JS 也能换着发。
+# 返回值一律是 "<状态码> <正文>"：分得开「服务器判否」和「被 WAF/重定向拦下」。
 JS_POST_JSON = """async (a) => new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', a.u, true);
-    xhr.setRequestHeader('Content-Type', a.ct);
-    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    for (const k in (a.h || {})) {
+        try { xhr.setRequestHeader(k, a.h[k]); } catch (e) {}
+    }
     xhr.onreadystatechange = () => {
         if (xhr.readyState === XMLHttpRequest.DONE) {
             resolve(xhr.status + ' ' + String(xhr.responseText || '').slice(0, a.max));
@@ -724,7 +782,22 @@ JS_POST_JSON = """async (a) => new Promise((resolve) => {
 })"""
 
 
+def http_headers(ct: str, href: str = "") -> dict:
+    """我们自己发 check 时的请求头——照着学校那次抄（05:16 逐头对照量出来的）。
+
+    差在一个 **`x-referer`**：学校每个 check 都带 `x-referer: <登录页 origin+path>`，我们没有，
+    服务端就把这请求当非法、回 500 + 一整页登录 HTML（不是判否，判否长这样：`4001 基础校验失败`）。
+    另外学校的 `content-type` 带 `;charset=UTF-8`，而 jQuery 会自作主张加 `x-requested-with`
+    （SDK 是裸 XHR，没这个头），所以我们不用 jQuery，直接开 XHR。瑞数那个名字随机的头不用管：
+    请求是在页面里发的，它给 XMLHttpRequest 打的补丁会自己补上。
+    """
+    hdr = {"Content-Type": ct, "x-referer": href or "https://uaaap.swu.edu.cn/cas/login"}
+    return hdr
+
+
 TAC_HTTP_ROUNDS = 3  # 纯 JSON 实验最多换几道题（每道题提一整个偏移阶梯）
+HTTP_JSON_CT = "application/json;charset=UTF-8"  # 学校 check 用的就是它（charset 也得带上）
+HTTP_FORM_CT = "application/x-www-form-urlencoded; charset=UTF-8"
 
 
 def http_offsets() -> list:
@@ -745,11 +818,24 @@ def tac_http_solve(pg) -> bool:
     `(lastTrack.x - firstTrack.x) / bgImageWidth` 一个式子。自己发 JSON 就把 DOM、事件、
     编码三件事全排除在外，也顺便给「浏览器拖不动就纯 HTTP 打卡」探路。
     """
+    try:
+        href = pg.evaluate("() => window.location.origin + window.location.pathname")
+    except Exception:
+        href = ""
+    # 先原样重放学校自己那次成功的请求体（id 已被它用过，正常应该回 4001/JSON）。拿到 JSON
+    # 就说明通道没问题、500 是我们那个 `data` 的格式造成的——学校的 `data` 不是 JSON，而是
+    # `qbiNvWu…` 这种自定义编码（疑似 lz-string），我们的 JSON 串它多半解不动。
+    if REQ_BODIES:
+        replay = pg.evaluate(
+            JS_POST_JSON,
+            {"u": "check", "b": REQ_BODIES[-1], "max": 160, "h": http_headers(HTTP_JSON_CT, href)},
+        )
+        log(f"tac http replay: {' '.join(str(replay).split())[:170]}")
     for round_no in range(1, TAC_HTTP_ROUNDS + 1):
         try:
             body = pg.evaluate(
                 JS_POST_JSON,
-                {"u": "verCode", "b": "", "max": 400000, "ct": "application/x-www-form-urlencoded; charset=UTF-8"},
+                {"u": "verCode", "b": "", "max": 400000, "h": http_headers(HTTP_FORM_CT, href)},
             )
         except Exception as error:
             log(f"tac http r{round_no} 取图失败: {error}")
@@ -789,7 +875,9 @@ def tac_http_solve(pg) -> bool:
             # 绑不上参数、直接甩回登录页 HTML——踩过一次，日志里只剩一段 `<!DOCTYPE html>`。
             form = json.dumps({"id": cid, "data": json.dumps(track)})
             try:
-                res = pg.evaluate(JS_POST_JSON, {"u": "check", "b": form, "max": 200, "ct": "application/json"})
+                res = pg.evaluate(
+                    JS_POST_JSON, {"u": "check", "b": form, "max": 200, "h": http_headers(HTTP_JSON_CT, href)}
+                )
             except Exception as error:
                 log(f"tac http r{round_no} check 失败: {error}")
                 return False
@@ -835,7 +923,13 @@ def do_tac(pg) -> bool:
         if time.monotonic() - started >= TAC_BUDGET:
             log(f"do_tac budget {TAC_BUDGET:.0f}s exhausted after {attempt - 1} attempts")
             break
-        pg.evaluate("() => { try { openSliderImage_(); } catch (e) {} }")
+        # 学校的 openSliderImage_() 每次都新建一份 TAC 实例、旧的 DOM 却不删；先让当前实例
+        # 自己 destroyWindow（它顺手把 window.currentCaptcha 置空），页面才不会越试越脏。
+        pg.evaluate(
+            "() => { try { const c = window.currentCaptcha;"
+            " if (c && typeof c.destroyWindow === 'function') c.destroyWindow(); } catch (e) {}"
+            " try { openSliderImage_(); } catch (e) {} }"
+        )
         geo = None
         for _ in range(12):  # up to ~4 s for the new picture to load
             pg.wait_for_timeout(350)
@@ -894,6 +988,17 @@ def do_tac(pg) -> bool:
         else:
             drag_slider_dispatch(pg, dest)
         body = wait_tac_result(pg, timeout_s=TAC_CHECK_WAIT)
+        forced = ""
+        if not body:
+            forced = str(pg.evaluate(JS_FORCE_SUBMIT) or "")
+            if forced == "forced":
+                # 补交的这一次不用等满：真要发出去，1 秒内就有响应
+                body = wait_tac_result(pg, timeout_s=min(4.0, TAC_CHECK_WAIT))
+        # SDK 自己看到的分母与位移：w 不等于我们折算用的 rect 宽，就说明它按另一套基准判
+        try:
+            snap = pg.evaluate(JS_SNAP_REPORT)
+        except Exception:
+            snap = None
         # tips 是 SDK 自己给用户的结论：区分「页面本地就拒了（没发请求）」和「服务器判否」
         tips = pg.evaluate(
             "() => { const t = document.getElementById('tianai-captcha-tips');"
@@ -902,7 +1007,10 @@ def do_tac(pg) -> bool:
         tm_part = f"{tm[0]:.1f}/{tm[2]:.2f}" if tm else "None"
         delta_part = f" delta={delta:.1f}" if delta is not None else ""
         # cap= 抓到的 /cas/check 响应条数：body 为空时分得清「学校根本没判」和「判了没抓到」
-        cap_part = f" cap={len(CHECK)}/{len(REQ)}"
+        snap_part = f" sdk={snap}" if snap else ""
+        if forced and forced != "forced":
+            snap_part += f" 补交={forced[:40]}"
+        cap_part = f" cap={len(CHECK)}/{len(REQ)}{snap_part}"
         if not body:
             # 一次拖完什么都没提交时，「按下点上是谁」和「SDK 发了什么请求」是唯一能说清事的两个证据
             cap_part += f" nbtn={geo.get('nbtn')} 栈[{str(geo.get('stack'))[:96]}]"

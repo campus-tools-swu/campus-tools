@@ -551,6 +551,45 @@ def test_offset_ladder_shifts_each_submission_in_turns() -> None:
     assert _drive_do_tac(module, srcs, attempts=2) == [100.0, 100.0]
 
 
+def test_a_missing_submission_is_forced_through_the_sdk_callback() -> None:
+    """拖完一个请求都没发时，我们自己调 SDK 的 endCallback 补交，而不是白等一轮。
+
+    线上约 4 成的尝试是 `cap=0/0`：SDK 的 move() 记了 20 多个轨迹点，up() 却在提交前抛了
+    （`Cannot read properties of undefined (reading 'offsetWidth')`），而它第一句 destroyEvent
+    已经把监听摘掉，所以永远等不到 /cas/check。endCallback 是它打包 + POST 的那个回调（`data`
+    的自定义编码也在里面），补调一次就把这一轮救回来。
+    """
+    module = _load_adapter()
+    module.TAC_MAX_ATTEMPTS = 1
+    module.TAC_BUDGET = 600.0
+    module.TAC_DRAG_MODE = "js"
+    module.TAC_OFFSET_LADDER = ()
+    module.find_hole = lambda _src: (120.0, 60.0)
+    module.find_hole_edge = lambda _bg, _piece: (120.0, 60.0, 1.0)
+    module.slider_drag_distance = lambda _hx, _nw, _sw: 100.0
+    module.drag_slider_dispatch = lambda pg, dest: None
+
+    waits = [0]
+
+    def fake_wait(_pg, timeout_s: float = 0.0) -> str:  # noqa: ARG001
+        waits[0] += 1
+        return "" if waits[0] == 1 else '{"code":200,"data":{"token":"SLIDER2_x"}}'
+
+    module.wait_tac_result = fake_wait
+    page = _TacPage(["data:image/png;base6,AAAAAAAA"])
+    real = page.evaluate
+    seen: list[str] = []
+
+    def evaluate(script, arg=None):
+        seen.append(script)
+        return "forced" if "endCallback" in script else real(script, arg)
+
+    page.evaluate = evaluate
+    assert module.do_tac(page) is True, "补交拿到 200 就该算过，不能继续下一轮"
+    assert waits[0] == 2, "先等一次确认没提交，补交之后再等一次"
+    assert any("endCallback" in script for script in seen)
+
+
 def test_do_tac_walks_a_repeated_picture_off_the_same_distance() -> None:
     """openSliderImage_() 换回同一张图时，不能再拖到同一个像素上。
 
@@ -661,8 +700,11 @@ def test_http_solver_sweeps_candidates_on_one_captcha() -> None:
             self.widths: list = []
             self.content_types: set = set()
             self.submits: list = []
+            self.referers: list = []
 
         def evaluate(self, script, arg=None):  # noqa: ARG002
+            if "location.origin" in script:
+                return "https://uaaap.swu.edu.cn/cas/login"
             if not isinstance(arg, dict) or not isinstance(arg.get("u"), str):
                 # 校验通过后由我们替页面调 submitCode(token)
                 self.submits.append(arg)
@@ -672,17 +714,20 @@ def test_http_solver_sweeps_candidates_on_one_captcha() -> None:
             track = json.loads(json.loads(arg["b"])["data"])
             self.dests.append(track["trackList"][-1]["x"])
             self.widths.append(track["bgImageWidth"])
-            self.content_types.add(arg["ct"])
+            self.content_types.add(arg["h"]["Content-Type"])
+            referers.append(arg["h"]["x-referer"])
             ok = len(self.dests) == self.pass_at
             return '{"code":200,"data":{"token":"t"}}' if ok else '{"code":4001}'
 
+    referers: list = []
     os.environ["SWUDK_TAC_HTTP_OFFSETS"] = "0,10,-10"
     try:
         page = _HttpPage(pass_at=2)
         assert module.tac_http_solve(page) is True
         assert page.dests == [200.0, 210.0], "第二个候选通过就该收手，别把这道题的额度用完"
         assert page.widths[0] == 600, "上报的背景宽就是图片自然宽，中间不许有缩放环节"
-        assert page.content_types == {"application/json"}, "check 只认 JSON 体（表单会被甩回登录页）"
+        assert page.content_types == {"application/json;charset=UTF-8"}, "check 的头也要照抄（含 charset）"
+        assert referers and all(r.endswith("/cas/login") for r in referers), "缺 x-referer 会被判成非法请求"
         assert page.submits == [[""]], "token 要交给页面自己的 submitCode，表单才会走加密提交"
 
         # 一次都不过时：每个 id 提满偏移阶梯，然后换新图，绝不把同一道题无限重试

@@ -50,20 +50,34 @@
 
 ## 线上验证（2027-01-02 凌晨）
 
-改完之后第一次真正过滑块：`attempt=1 D=231.5`、`attempt=5 D=112.0`、`attempt=10 D=128.5` 三次
-`/cas/check` 返回 `{"code":200,"data":{"token":"SLIDER2_…"}}`，SDK 的提示是「验证成功,耗时0.5秒」；
-补上第 7 条之后整条链路走通，`status.json` 记到 `code=2 已签到`。
+改完之后真正开始过滑块：04:29 `attempt=1 D=231.5`、04:36 `attempt=5 D=112.0`、04:42 `attempt=10
+D=128.5`、05:27 `attempt=? D=114.0` 四次 `/cas/check` 返回
+`{"code":200,"data":{"token":"SLIDER2_…"}}`，SDK 的提示是「验证成功,耗时0.5秒」；补上第 7 条
+之后整条链路走通，`status.json` 记到 `code=2 已签到`（04:42 与 05:27 两次），当天已打卡。
 
-**还没到离线水平**：近三次登录 23 次提交里过 3 次（≈13 %），而离线是 ±12 px 命中 9/13。差的这一截
-指向同一个还没量到的数——SDK 上报的 `bgImageWidth`（判定式的分母）。它存在实例闭包里，请求体的
-`data` 又是学校自定义的编码（`{"id":"SLIDER2_…","data":"qbiW…"}`，不是 JSON 轨迹），从外面看不见；
-`Function.prototype.bind` 探针（混淆包不走 bind）和 `isPrintLog`（被混淆进闭包，
-`typeof window.isPrintLog === 'undefined'`）、`jQuery.fn.width` 包装（这个包不经过它）三次都没抓到。
-下一步最省事的办法是拿一个已知答案的图连续提交几个不同位移，把有效容错窗反标定出来。
+**分母终于量到了**：`tac.min.js`（163 KB 的混淆包）里有一句 `window.currentCaptcha = this`
+（在构造函数里，`destroyWindow()` 才置空）——整个包只露了这一个口子。从它身上读
+`currentCaptchaData`，判定式里的数就摆出来了：
 
-另外记录两个实测事实，免得下次又被绕进去：`/cas/check` 收的是 **JSON 体** `{"id":…,"data":"…"}`
-（表单编码会被 Spring 绑不上参数、直接甩回登录页 HTML）；`4001 / 基础校验失败` 是 tianai 的通用失败
-`BASIC_CHECK_FAIL`，具体原因（背景宽度错、轨迹为空）在这些响应里看不出来。
+```
+sdk={'w': 300, 'h': 180, 'end': 242, 'n': 20, 'id': '6f13c5eb5bc7', 'fx': 497, 'lx': 617, 'mx': 120}
+```
+
+`w=300` 说明 SDK 上报的 `bgImageWidth` 就是**渲染宽**（不是自然宽 600，也不是 0），我们按 0.5
+折算位移这一步从头到尾没错（乘数 0.5/1/2 的阶梯也全灭，正好印证）；`lx - fx` 恒等于 `mx`，说明它
+记的确实是我们拖的距离。顺带量到**滑轨最长只有 `end=242` CSS px**（图宽 300、按钮约 58），自然坐标
+`x > 484` 的洞小图根本拖不到位。所以线上那 ~7 % 不是「坐标算错」也不是「基准差一倍」，就是我们
+在同一张图上估的左边缘常常没蒙对（离线 ±12 px 命中 9/13，线上按 13 次真图的样本复核也确有估偏的）。
+
+**纯 HTTP 路线卡在编码上**：给 `/cas/check` 补上两个头（`x-referer: <登录页>`、`content-type:
+application/json;charset=UTF-8`）之后，**原样重放学校自己那次成功的请求体**能拿到
+`200 {"code":4000,"msg":"已失效"}`；可我们自己按官方 `{id, data: ImageCaptchaTrack 的 JSON}` 拼的
+body 一律 **500 + 一整页登录 HTML**。也就是说 `data` 必须是它那套自定义编码（`qbiNvWu…`——
+`tac.min.js` 里既没有 lz-string 也没有 `JSON.stringify` 字面量），纯 HTTP 想自立门户得先把这个编码
+啃下来。附带一条能救命的事实：瑞数那个**名字随机**的头（`zuy2fawz: a4L47W…`）在页面里
+`new XMLHttpRequest()` 会自动被补上，`fetch` 不会——这正是最早两轮「check 只回 HTML」的真因，
+当时误判成了「服务端只认某种请求体」。`4001 / 基础校验失败` 是 tianai 的通用失败
+`BASIC_CHECK_FAIL`，具体原因（位置不对、轨迹为空）在这些响应里看不出来。
 
 ## 接口契约（2026-12-31 实测）
 
