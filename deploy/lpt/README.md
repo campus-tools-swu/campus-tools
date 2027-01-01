@@ -51,6 +51,25 @@ python3 deploy/lpt/lpt.py verify                      # 只回查，不上传
 | `SWU_LPT_STATE_DIR` | `~/.local/state/swu-lpt` | 账本 `ledger.sqlite3` 与 `token` 所在目录 |
 | `SWU_LPT_TRACE_DIR` | `deploy/lpt/traces` | 轨迹 JSON 目录 |
 
+## 首次真实验收（runbook）
+
+按顺序做，每步都有明确的「算过」标准；任何一步给出非零退出都**不要跳过继续**。
+
+1. `login --token <微信登录态>` → `doctor` 应报 `token_present: true` 且 `token_mode: "0600"`。
+   登录态过期也走这一步（平台是微信扫码，CLI 只能人工拿到 token 再写入）。
+2. `verify` → 只读地列出学校侧已有记录；这一步不该改账本，也不该出现「已上传」字样。
+3. `gen --date <当天>` → 里程应在 2 km 上下（first 2045 / second 1990 / third 2086 m）；
+   里程或时长明显不对就先别 `push`，配速规则会直接拒。
+4. `push` → 按退出码决定下一步：
+   - `0`（`school_recorded` / `duplicate`）：完成；
+   - `2`（`upload_unconfirmed`）：**不要重传**，等几分钟只跑 `verify`；
+   - `3`（`rejected`）：提示里带平台原因，换 `--distance-m` 或换日期重新 `gen`；
+   - `1`（`not_logged_in`）：回到第 1 步。
+5. 验收成立的唯一凭据：`verify` 返回 `school_recorded`，且学校 App 里能看到这条记录。
+   `push` 返回 0 之外的现象都不作结论。
+
+验收跑通后把日期与平台记录 id 记在本节末尾（当前：**尚未验收**）。
+
 ## 目前的边界（不要当成已完成）
 
 - **只用标准库**：根项目没有运行期依赖，所以 token 以 `0600` 文件保存而非 AES-GCM 加密（`py/runhelper` 用 `cryptography`）。`doctor` 会在权限不是 `0600` 时报错。
