@@ -118,6 +118,10 @@ def test_deleted_repos_have_archives() -> None:
     assert all(p.stat().st_size > 1000 for p in patches)
     # 存档里必须还能查出那条「swu-cli 仍打退役 of 网关」的记录
     assert "of 网关" in (archive / "swu-cli-issues.md").read_text(encoding="utf-8")
+    # 存档自己要说清当前状态与重放方式：-p1（不是 -p2，会多剥一层目录）+ --3way（main 已漂移）
+    readme = (archive / "README.md").read_text(encoding="utf-8")
+    assert "归档" in readme and "delete_repo" in readme, "存档必须写明源仓当前是归档还是已删除"
+    assert "-p1 --directory=py/happyrun" in readme
 
 
 def test_per_directory_licenses_are_declared() -> None:

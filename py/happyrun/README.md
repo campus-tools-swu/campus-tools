@@ -1,6 +1,6 @@
 # SWU HappyRun
 
-> 2027-01-01 起本目录属于 **campus-tools 单仓**（原 `swu-happyrun` 独立仓已删除，issue / PR 存档见 [`docs/archive/swu-happyrun-issues.md`](../../docs/archive/swu-happyrun-issues.md)，未合并的 6 个 PR 以 patch 形式存在 `docs/archive/swu-happyrun-prs/`）。目录职责与「一个 Chrome 套件」目标形态见 [`docs/repository-layout.md`](../../docs/repository-layout.md)。
+> 2027-01-01 起本目录属于 **campus-tools 单仓**（原 `swu-happyrun` 独立仓已归档（只读），issue / PR 存档见 [`docs/archive/swu-happyrun-issues.md`](../../docs/archive/swu-happyrun-issues.md)，未合并的 6 个 PR 以 patch 形式存在 `docs/archive/swu-happyrun-prs/`）。目录职责与「一个 Chrome 套件」目标形态见 [`docs/repository-layout.md`](../../docs/repository-layout.md)。
 
 第一次使用请从[中文新手教程](docs/tutorial-zh.md)开始：安装、合成模拟、停止恢复与排查。
 
