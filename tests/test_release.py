@@ -144,7 +144,7 @@ def test_release_workflow_separates_build_and_publish_permissions():
 def test_release_workflow_transfers_only_pinned_verified_artifacts():
     workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
 
-    assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
+    assert "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" in workflow
     assert "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093" in workflow
     assert "Expected ten user packages and nineteen reviewed supporting files." in workflow
     assert "--verify-tag" in workflow
