@@ -6,7 +6,7 @@ macOS 手动桌面预览请参见 [macOS 指南](docs/macos-desktop.md)；这些
 本文适用于可信的长期在线 Linux 主机（`x86_64` 或 `aarch64`，`GLIBC >= 2.28`）。程序为一次性任务，不需要常驻 Web 服务；systemd timer 在北京时间 21:10、21:29、21:45 调度，后续运行会识别已签到状态。units 设置 `AccuracySec=30s`，不承诺精确到秒；主机关机、网络异常或学校服务不可用仍可能导致漏签。
 
 > [!IMPORTANT]
-> **v3.0.0 起默认采用官方编译的 Rust 原生二进制发行包**，不再需要目标服务器安装 Python、`uv` 或虚拟环境。只使用 [matchallcode/swu-checkin](https://github.com/matchallcode/swu-checkin) 同一稳定 tag 的发行压缩包与校验清单，不要混用第三方 fork 或不同版本的单元文件。
+> **v3.0.0 起默认采用官方编译的 Rust 原生二进制发行包**，不再需要目标服务器安装 Python、`uv` 或虚拟环境。只使用 [campus-tools-swu/campus-tools](https://github.com/campus-tools-swu/campus-tools) 同一稳定 tag 的发行压缩包与校验清单，不要混用第三方 fork 或不同版本的单元文件。
 
 启用自动任务表示允许以后按时正式提交，不会每次再确认。程序优先使用学校提供的寝室坐标。学校只返回地址时，程序按校区和楼栋匹配地图结果，或使用此前验证的坐标；这些来源均不能证明本人实际位置。仅在能确保每次运行都符合学校规则时启用，不符合时提前停用。
 
@@ -48,13 +48,13 @@ sudo install -d -m 0700 -o root -g root /etc/swu-checkin
 
 ## 2. 下载、校验并安装 Rust 原生发行包
 
-从 [Releases](https://github.com/matchallcode/swu-checkin/releases) 确认最新稳定 tag（如 `v4.0.0`），在服务器执行：
+从 [Releases](https://github.com/campus-tools-swu/campus-tools/releases) 确认最新稳定 tag（如 `v4.0.0`），在服务器执行：
 
 ```bash
 release_tag="v4.0.0"
 arch="$(uname -m)"      # x86_64 或 aarch64
 variant="with-ocr"      # 或 no-ocr
-base_url="https://github.com/matchallcode/swu-checkin/releases/download/${release_tag}"
+base_url="https://github.com/campus-tools-swu/campus-tools/releases/download/${release_tag}"
 stage="$(mktemp -d)"
 
 curl -fsSL -o "${stage}/SHA256SUMS.txt" "${base_url}/SHA256SUMS.txt"
@@ -259,13 +259,13 @@ sudo swu-checkin-set-credentials --sync-notify
 | `/var/lib/swu-checkin/` | `swu-checkin:swu-checkin` `0700` | `status.json`（`0640`）、`checkin.lock`、`notified-*` |
 | `/etc/systemd/system/swu-checkin-v4.{service,timer}` | `root:root` `0644` | unit 文件 |
 
-依赖锁定（venv freeze，2026-12-30 实测）：`playwright==1.66.1`、`opencv-python-headless==5.1.0.95`、`numpy==2.5.5`、`ddddocr==1.6.1`、`onnxruntime==1.32.0`。复现时以 `requirements-v4.txt` 锁定版本安装，避免 pip 浮动到不兼容版本：
+依赖锁定（venv freeze，2026-12-30 实测）：`playwright==1.66.1`、`opencv-python-headless==5.1.0.95`、`numpy==2.5.5`、`ddddocr==1.6.1`、`onnxruntime==1.32.0`。复现时以 [`deploy/ruishu/requirements-v4.txt`](deploy/ruishu/requirements-v4.txt) 锁定版本安装，避免 pip 浮动到不兼容版本：
 
 ```bash
 # 1. 准备 venv（python >= 3.13），依赖版本按 venv freeze 锁定
 sudo install -d -m 0755 /opt/swu-checkin-v4
 python3.13 -m venv /opt/swu-checkin-v4/venv
-/opt/swu-checkin-v4/venv/bin/pip install -r requirements-v4.txt
+/opt/swu-checkin-v4/venv/bin/pip install -r deploy/ruishu/requirements-v4.txt
 
 # 2. 放置适配器与浏览器
 sudo install -m 0755 deploy/ruishu/ruishu.py /opt/swu-checkin-rust-v4/ruishu.py
@@ -283,6 +283,8 @@ sudo systemctl start swu-checkin-v4.service
 sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
 ```
 
+上面四步可以一条命令做完：`sudo bash deploy/ruishu/install-v4-server.sh [tag] [variant]`（默认 `v4.0.0 with-ocr`，用 `SWU_PY` 指定 ≥ 3.13 的解释器）。脚本按「Rust 发行包（内外两层 SHA-256 都验）→ venv + 适配器 + Chromium → unit」三段执行，旧版本留在 `/opt/swu-checkin-releases/<tag>` 里只换 symlink；**只安装不 enable timer**——`enable` 之后的第一次触发就是一次真实提交。
+
 v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；切换到 v4 后停用旧 `swu-checkin.timer` 即可，回滚时反向操作（恢复 `/etc/swu-checkin/*.bak-*` unit 并重新 enable 旧 timer）。`TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮拖拽的最坏耗时；适配器另有 `SWUDK_TAC_BUDGET`（默认 240 秒）总预算，`do_tac` 耗尽即记 `3` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 
 ---
@@ -292,4 +294,4 @@ v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.
 - 停用调度：`sudo systemctl disable --now swu-checkin.timer` / `swu-checkin-notify.timer`
 - unit 启动失败：检查 `/opt/swu-checkin-rust` symlink、二进制权限（`0755`）与 `credentials.env`（`0600 root:root`）
 - 提示运行锁：已有正式实例在运行，等待退出，不要删除活跃 `checkin.lock`
-- 更多排障见 [故障排查](docs/troubleshooting.md)，问题反馈请附版本号、状态码与脱敏日志提交至 [Issues](https://github.com/matchallcode/swu-checkin/issues)。
+- 更多排障见 [故障排查](docs/troubleshooting.md)，问题反馈请附版本号、状态码与脱敏日志提交至 [Issues](https://github.com/campus-tools-swu/campus-tools/issues)。
