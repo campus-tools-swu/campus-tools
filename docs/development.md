@@ -168,9 +168,9 @@ PR 描述应区分“已通过”“平台跳过”“因环境无法运行”�
 
 ## 8. Android 手动客户端（已弃用）
 
-2027-01-01 起本仓库不再构建或交付 Android 客户端：`android/`、`scripts/android/`、`packaging/android/` 与 `crates/swu-android-ffi` 已移除，`android-feasibility.yml` 连同 API 24/35 (4K/16K) 模拟器矩阵与仪器测试一起退役；`stage-assets` 不再等待 Android 门禁，发布资产从 34 个回到 **29 个**。
+2027-01-01 起本仓库不再构建或交付 Android 客户端：`android/`、`scripts/android/`、`packaging/android/` 与 `crates/swu-android-ffi` 已移除，`android-feasibility.yml` 连同 API 24/35 (4K/16K) 模拟器矩阵与仪器测试一起退役；`stage-assets` 不再等待 Android 门禁。资产数量方面：v3.0.0–v3.1.1 为 34 个（含 5 个 Android 文件），**v4.0.0 起实际已是 29 个且不含 APK**，本次删除是把 CI 门禁与文档对齐到这个既成事实。
 
-历史上（`2.0.0 / versionCode=11` 起，最后为 `2.0.3 / versionCode=14`）Android 客户端由 Chaquopy + Python 3.13 切换为 Rust UniFFI 双 ABI（`arm64-v8a` / `x86_64`，强制 `-Wl,-z,max-page-size=16384`），保留 Jetpack Compose 单账号界面、人工图形验证码与 `SecureAccountStore`（AndroidKeyStore AES-256-GCM），不提供 OCR、GPS 采集或后台自动签到。`v4.0.0` 及更早发布页里的 `SWUCheckin-2.0.3-android.apk` 仍可下载继续使用；行为与验收记录见 [Android 指南](android-client.md) 与 [运行环境验收](android-feasibility.md)。
+历史上（`2.0.0 / versionCode=11` 起，最后为 `2.0.3 / versionCode=14`）Android 客户端由 Chaquopy + Python 3.13 切换为 Rust UniFFI 双 ABI（`arm64-v8a` / `x86_64`，强制 `-Wl,-z,max-page-size=16384`），保留 Jetpack Compose 单账号界面、人工图形验证码与 `SecureAccountStore`（AndroidKeyStore AES-256-GCM），不提供 OCR、GPS 采集或后台自动签到。最后一个 APK `SWUCheckin-2.0.3-android.apk` 随 [v3.1.1](releases/v3.1.1.md) 发布，`v4.0.0` 起发行包已不含 Android 资产；行为与验收记录见 [Android 指南](android-client.md) 与 [运行环境验收](android-feasibility.md)。
 
 ## 9. macOS Rust 桌面预览验证
 

@@ -21,7 +21,7 @@
 ## 版本与交付渠道
 
 - 当前源码面向 **v4.0.0** 发行系列（Rust 原生 CLI 与桌面），另含 v4 瑞数 WAF 适配（`deploy/ruishu/ruishu.py`，可选并行方案）；软件开发者和发行者统一为 MatchAll。仓库名、包名与原有签名身份保持连续；原始 MIT 版权与第三方署名保留。说明见 [v4.0.0](docs/releases/v4.0.0.md)。
-- macOS 附件继续为 ad-hoc 签名、未公证预览。Windows 尚未获得 Authenticode 签名。Android 手动客户端与模拟器通路已于 2027-01-01 弃用，历史 APK 资产仍保留在对应发布页。
+- macOS 附件继续为 ad-hoc 签名、未公证预览。Windows 尚未获得 Authenticode 签名。Android 手动客户端与模拟器通路已于 2027-01-01 弃用；最后一个 APK（`SWUCheckin-2.0.3-android.apk`）在 v3.1.1 发布页保留，v4.0.0 起发行包已不含 Android 资产。
 - 原生平台 Actions artifacts 保留 14 天；旧 tag 和 Release 资产不随 main 更新。各版本证据以对应来源与实际文件为准。
 
 Release 工作流在 PR/手动运行时只读预检同一源码的 Python 和原生平台包，不读取发行密钥。仅 v* tag push 可创建发行：数字版本必须匹配，commit 必须已在 main，所有构建和暂存门禁成功，拒绝覆盖已有版本。[tool.swu-checkin.release] 明确渠道；prerelease 创建非 latest 预发布，stable 先创建草稿。维护者随后加入同源持久签名 Android APK、证书和验收报告，验证完整资产与哈希后才公开草稿并设为 latest。签名私钥和任何密码不属于发行资产，离机备份采用独立密码保护的 PKCS12，不依赖原电脑 DPAPI。

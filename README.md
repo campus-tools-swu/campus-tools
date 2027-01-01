@@ -48,7 +48,7 @@
 > 仅公开发布页中列出的文件为官方交付资产，下载后务必用同页 `SHA256SUMS.txt` 核对哈希。本工具沿用学校记录的寝室坐标，不测量真实 GPS，仅可在本人确实在寝且符合学校规定时启用正式签到。
 >
 > [!NOTE]
-> **Android 通路已弃用（2027-01-01）**：仓库不再包含 `android/`、`scripts/android/`、`packaging/android/` 与 `crates/swu-android-ffi`，也不再构建模拟器矩阵。`v4.0.0` 及更早发布页里的 `SWUCheckin-2.0.3-android.apk` 仍可下载继续使用；[Android 手动客户端](docs/android-client.md) 与 [运行环境验收](docs/android-feasibility.md) 保留为历史实现记录。
+> **Android 通路已弃用（2027-01-01）**：仓库不再包含 `android/`、`scripts/android/`、`packaging/android/` 与 `crates/swu-android-ffi`，也不再构建模拟器矩阵。最后一个 APK `SWUCheckin-2.0.3-android.apk` 随 [v3.1.1](docs/releases/v3.1.1.md) 发布，`v4.0.0` 起发行包已不含 Android 资产；[Android 手动客户端](docs/android-client.md) 与 [运行环境验收](docs/android-feasibility.md) 保留为历史实现记录。
 
 ---
 
