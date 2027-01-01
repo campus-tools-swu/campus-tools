@@ -484,3 +484,73 @@ def test_verify_submission_stops_after_the_retry_budget() -> None:
     page = _SettlePage(lag=99)
     assert module.has_checked_in(module.verify_submission(page, tries=3, settle_ms=10)) is False
     assert (page.calls, page.waits) == (3, 2)
+
+
+class _TacPage:
+    """TAC 的极简替身：几何固定，背景图按脚本给出。"""
+
+    def __init__(self, srcs: list[str]) -> None:
+        self.srcs = srcs
+        self.pulls = 0
+
+    def evaluate(self, script: str, arg=None):  # noqa: ANN001, ANN201
+        if "openSliderImage_" in script:
+            return None
+        if "b.src" in script:  # 取背景 data URL；注意几何脚本里也有 'bg-img'
+            src = self.srcs[min(self.pulls, len(self.srcs) - 1)]
+            self.pulls += 1
+            return src
+        return {
+            "nw": 300.0,
+            "nh": 150.0,
+            "bg": {"x": 0.0, "y": 0.0, "w": 300.0, "h": 150.0},
+            "btn": {"x": 10.0, "y": 200.0, "w": 40.0, "h": 40.0},
+        }
+
+    def wait_for_timeout(self, ms: int) -> None:  # noqa: ARG002
+        return None
+
+
+def _drive_do_tac(module: ModuleType, srcs: list[str], attempts: int) -> list[float]:
+    """跑 do_tac（结果一律「未通过」），返回每次真正拖到的目标距离。"""
+    drags: list[float] = []
+    module.TAC_MAX_ATTEMPTS = attempts
+    module.TAC_BUDGET = 600.0
+    module.find_hole = lambda _src: (120.0, 60.0)
+    module.slider_drag_distance = lambda _hx, _nw, _sw: 100.0
+    module.drag_slider = lambda pg, btn, dest, rng: drags.append(dest)
+    module.wait_tac_result = lambda pg, timeout_s=0.0: ""  # noqa: ARG005
+    assert module.do_tac(_TacPage(srcs)) is False
+    return drags
+
+
+def test_do_tac_walks_a_repeated_picture_off_the_same_distance() -> None:
+    """openSliderImage_() 换回同一张图时，不能再拖到同一个像素上。
+
+    2027-01-01 的 36 次尝试里出现了四次完全相同的距离（D=106.2 三次、D=26.8 三次），
+    同一张图 + 同一个距离只会被同样地拒绝，那几次尝试等于白花。
+    """
+    module = _load_adapter()
+    same = ["data:image/png;base6,AAAAAAAA"] * 3
+    drags = _drive_do_tac(module, same, attempts=3)
+    assert len(drags) == 3
+    assert drags[1] != drags[0], "换回同一张图却拖到同一个距离，等于重放同一次失败"
+    assert drags[2] not in (drags[0], drags[1])
+    assert all(d > 0 for d in drags)
+
+
+def test_do_tac_keeps_the_measured_distance_when_the_picture_changes() -> None:
+    """换图成功（背景 data URL 变了）就不该人为偏移，否则把正确的量也抖掉了。"""
+    module = _load_adapter()
+    srcs = ["data:image/png;base6,AAA", "data:image/png;base6,BBB", "data:image/png;base6,AAA"]
+    drags = _drive_do_tac(module, srcs, attempts=3)
+    assert drags == [100.0, 100.0, 100.0]
+
+
+def test_tac_check_window_waits_out_the_empty_captures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """空的 check 捕获不等于滑块被拒：窗口 4 s 时 15 次里有 10 次什么都没抓到。"""
+    module = _load_adapter()
+    assert module.TAC_CHECK_WAIT >= 8.0, "捕获窗口要能等到迟到的 /cas/check"
+
+    monkeypatch.setenv("SWUDK_TAC_CHECK_WAIT", "12")
+    assert _load_adapter().TAC_CHECK_WAIT == 12.0

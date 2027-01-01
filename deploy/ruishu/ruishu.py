@@ -21,12 +21,14 @@ Env: SWUDK_USERNAME / SWUDK_PASSWORD (or read from /etc/swu-checkin/credentials.
      SWUDK_TRUSTED_HOSTS (comma-separated, default ywtb.swu.edu.cn,ehallxgdt.swu.edu.cn)
      SWUDK_TAC_BUDGET (seconds shared by every slider attempt, default 240)
      SWUDK_TAC_MAX_ATTEMPTS (captcha reloads per run, default 15)
+     SWUDK_TAC_CHECK_WAIT (seconds to wait for the TAC check response, default 8)
 """
 
 from __future__ import annotations
 
 import base64
 import errno
+import hashlib
 import json
 import os
 import random
@@ -63,6 +65,18 @@ TAC_BUDGET = float(os.environ.get("SWUDK_TAC_BUDGET", "240"))
 # One submission per captcha picture (see do_tac), so attempts now mean
 # "each picture is tried once"; 15 reloads stay well inside TimeoutStartSec.
 TAC_MAX_ATTEMPTS = int(os.environ.get("SWUDK_TAC_MAX_ATTEMPTS", "15"))
+# How long to wait for the /cas/check response after a drag.  The old 4 s window
+# logged 10 of 15 attempts as an empty capture on 2027-01-01, which is
+# indistinguishable from a rejected slide; the wait returns as soon as a body
+# arrives, so widening it only costs time in runs that were failing anyway.
+# Worst case per attempt is now ~4 s (picture) + ~1.2 s (drag) + 8 s (wait)
+# ≈ 13 s, so 15 attempts stay inside TAC_BUDGET.
+TAC_CHECK_WAIT = float(os.environ.get("SWUDK_TAC_CHECK_WAIT", "8"))
+# openSliderImage_() sometimes hands back the *same* artwork; dragging it to the
+# same pixel replays the same rejection (2027-01-01 logged D=106.2 three times and
+# D=26.8 three times).  Stepping the target away from the identical distance turns
+# those attempts into new information instead of duplicates.
+REPEAT_STEPS = (5.0, -5.0, 10.0, -10.0, 15.0)
 
 # Trusted page origins for credential handoff and business calls (P1.1).
 # The portal must be reached over HTTPS on a trusted host before any credential
@@ -241,6 +255,8 @@ def do_tac(pg) -> bool:
     started = time.monotonic()
     rng = random.Random()
     reloads = 0
+    last_bg: str | None = None
+    repeats = 0
     for attempt in range(1, TAC_MAX_ATTEMPTS + 1):
         if time.monotonic() - started >= TAC_BUDGET:
             log(f"do_tac budget {TAC_BUDGET:.0f}s exhausted after {attempt - 1} attempts")
@@ -264,10 +280,20 @@ def do_tac(pg) -> bool:
         if dest is None:
             dest = hole[0] * 0.5  # documented fallback: the artwork renders at half scale
             log(f"tac attempt={attempt} geometry unusable — falling back to half scale")
+        # Identity of the picture, not its URL: TAC hands over a data: URL, so a
+        # matching hash means openSliderImage_() gave back artwork we already tried.
+        bg = hashlib.md5(src.encode("utf-8")).hexdigest()[:8] if src else None
+        if bg is not None and bg == last_bg:
+            repeats += 1
+            step = REPEAT_STEPS[(repeats - 1) % len(REPEAT_STEPS)]
+            dest = max(12.0, dest + step)
+        else:
+            repeats = 0
+        last_bg = bg
         CHECK.clear()
         drag_slider(pg, geo["btn"], dest, rng)
-        body = wait_tac_result(pg)
-        log(f"tac attempt={attempt} D={dest:.1f} check={body[:110]}")
+        body = wait_tac_result(pg, timeout_s=TAC_CHECK_WAIT)
+        log(f"tac attempt={attempt} D={dest:.1f} bg={bg}{' repeat' if repeats else ''} check={body[:110]}")
         if tac_ok(body):
             log(f"TAC SUCCESS D={dest:.1f}")
             return True
