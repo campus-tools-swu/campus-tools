@@ -4,7 +4,7 @@
 
 ## 用户与部署文档
 
-- **[AI Agent 辅助部署指南](agent-deployment.md)**：给 Antigravity / Claude Code / Codex / OpenClaw 复制使用的安全部署、升级、体检与回滚提示词
+- **[AI Agent 辅助部署指南](agent-deployment.md)**：给 Antigravity / Claude Code / Codex / OpenClaw 复制使用的安全部署、升级、体检与回滚提示词（场景一~六是自动打卡，**场景七~八是步道乐跑**：Linux·macOS 与 Windows）
 - [快速上手](quickstart.md)：下载 `v4.0.0` Rust 原生二进制（或源码运行）到首次只读验证和正式运行
 - [CLI 与状态码参考](cli-reference.md)：Rust 原生 CLI 命令、`qr-login` / `import-cookie` / `import-token` 应急授权、通知/Actions 子命令、环境变量、JSON 和退出码（含 `archive/python-v2.4.1` 历史参考）
 - [Windows 桌面版与构建指南](windows-desktop.md)：Slint 中文 GUI、内置钉钉扫码/令牌/Cookie 应急登录、无黑框定时模式、`AppId` 原地升级与验收边界
@@ -15,12 +15,13 @@
 - [Linux systemd 部署](../DEPLOYMENT.md)：`v4.0.0` Rust 原生二进制部署、专用用户、timer、Telegram/邮件通知、升级与回滚
 - [瑞数 WAF 与 TAC 滑块适配（v4）](ruishu-waf.md)：Playwright + OpenCV 绕过瑞数 WAF 的 CAS 登录与 EMAP 业务请求、TAC 总时长预算（`SWUDK_TAC_BUDGET`）、`finish()` 状态写入语义、v4 unit 部署与状态通知
 - [纯 HTTP 主线（学工平台）](http-mainline.md)：`idm` 图形码 + 瑞数 412 纯算，不启动浏览器也不触发滑块；与 v4 共用状态文件、`checkin.lock` 与退出码
+- [步道乐跑手动上传（`swu lpt`）](../deploy/lpt/README.md)：`doctor` / `login` / `gen` / `push` / `verify` 五个命令、状态码与退出码、首次真实验收 runbook（**线上待验收**）
 - [GitHub Actions](../GITHUB_ACTIONS.md)：自动拉取 `v4.0.0` Rust CLI、Secrets、多账号、邮件和延迟边界
 - [故障排查](troubleshooting.md)：状态 3/4、钉钉扫码 / `import-cookie` / 临时令牌应急、cache、运行锁与安全报告
 
 ## 设计与仓库结构
 
-- [仓库布局（单仓库整合后）](repository-layout.md)：`crates/`、`rust/cli/`、`py/happyrun/`、`py/runhelper/` 的职责、导入来源与 CI 覆盖缺口
+- [仓库布局（单仓库整合后）](repository-layout.md)：`crates/`、`rust/cli/`、`py/happyrun/`、`py/runhelper/`、`deploy/lpt/` 的职责、逐目录许可与 CI 覆盖
 - [状态契约](../contracts/README.md)：查寝业务码与乐跑记录状态的唯一来源（`contracts/*.json` + `tests/test_contracts.py`）
 - [安全模型](security.md)：凭据、TokenStore、提交安全与日志边界
 - [OAuth 登录发现](oauth-login-discovery.md)：可信主机、redirect 与回调校验（含纯 HTTP 钉钉扫码与 CAS Cookie 交换链）
