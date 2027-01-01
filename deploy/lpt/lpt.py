@@ -259,7 +259,8 @@ def cmd_doctor(args: argparse.Namespace) -> Result:
         )
         if not ok
     ]
-    if checks["token_mode"] not in (None, "0600"):
+    # Windows 的 ACL 与 POSIX 位不是一回事（chmod 只映射只读位），因此只在 POSIX 上判权限。
+    if os.name == "posix" and checks["token_mode"] not in (None, "0600"):
         problems.append("token_mode")
     detail = {"checks": checks, "problems": problems}
     if problems:
@@ -287,9 +288,14 @@ def _writable(directory: Path) -> bool:
 
 
 def _mode(path: Path) -> str | None:
+    """权限字符串（如 `0600`）；文件不存在返回 None。
+
+    必须自己格式化，不能用 `oct()`：`oct(0o600)` 是 `"0o600"`，
+    与 `"0600"` 比较会永远不相等，`doctor` 于是把权限正确的 token 也报成问题。
+    """
     if not path.exists():
         return None
-    return oct(path.stat().st_mode & 0o777)
+    return f"{path.stat().st_mode & 0o777:04o}"
 
 
 def cmd_login(args: argparse.Namespace, transport: Transport) -> Result:

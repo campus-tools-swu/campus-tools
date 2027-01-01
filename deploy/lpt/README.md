@@ -75,3 +75,11 @@ python3 deploy/lpt/lpt.py verify                      # 只回查，不上传
 - **只用标准库**：根项目没有运行期依赖，所以 token 以 `0600` 文件保存而非 AES-GCM 加密（`py/runhelper` 用 `cryptography`）。`doctor` 会在权限不是 `0600` 时报错。
 - **线上尚未验收**：五个命令的分支逻辑由离线测试覆盖（假传输，12 项），真实账号的 `login → gen → push → verify` 还没有跑通过一次；第一次真实上传成功后应当用 `verify` 确认 `school_recorded`，不要把 `push` 返回 0 之外的现象当结论。
 - 账本只记录本地状态与平台 id，不做多设备同步。
+## 平台差异
+
+| 平台 | 命令写法 | token 权限检查 |
+| --- | --- | --- |
+| Linux / macOS | `python3 deploy/lpt/lpt.py …` | `doctor` 检查 token 文件是否 `0600`，不是就报 `token_mode` |
+| Windows | `python deploy\lpt\lpt.py …`（或 `py -3 deploy\lpt\lpt.py …`） | **跳过**权限判定（Windows 的 `chmod` 只映射只读位，权限值不可比），`doctor` 只报不判 |
+
+账本与 token 默认放在 `~/.local/state/swu-lpt/`（Windows 即 `%USERPROFILE%\.local\state\swu-lpt\`），可用 `--state-dir` 或 `SWU_LPT_STATE_DIR` 改。
