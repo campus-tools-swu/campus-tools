@@ -859,7 +859,7 @@ def test_release_rust_preflight_workflow_security_and_pinning_policy():
 
     assert "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09" in workflow
     assert "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093" in workflow
-    assert "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" in workflow
+    assert "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" in workflow
     assert "merge-multiple: true" in workflow
     assert "scripts/release/stage_rust_assets.py" in workflow
     assert '--commit "$GITHUB_SHA"' in workflow
