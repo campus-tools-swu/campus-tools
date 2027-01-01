@@ -11,12 +11,28 @@
 ## 适配思路
 
 1. **真浏览器跑 WAF**：Playwright 启动 Chromium，先访问门户触发瑞数 JS 注入，让页面自己完成环境校验与签名；后续业务 XHR 全部在页面上下文里发出（实测 `fetch` 与 `XMLHttpRequest` 都会被 hook 追加签名），天然带上瑞数签名。
-2. **TAC 滑块自动识别**：读取 `tianai-captcha-slider-bg-img` 背景图，用 OpenCV 在 HSV 空间定位孔——严格档 `S<45 & V>130 & V<208`，检不到时退到宽松档 `S<70 & V>100 & V<225`（形态学开运算 + 连通域筛选）——再按**实测缩放比** `bg.clientWidth / bg.naturalWidth` 把孔质心换算成 CSS 拖拽距离。**每张图片只提交一次**，失败立即 `openSliderImage_()` 换图重来，轨迹用缓出曲线 + 纵向抖动 + 过冲回补：tianai 在提交被拒后会自行换图，旧的「同一张图 ±40 px 扫 21 档」其实一直在拿过期坐标连打（孔位现在有两路估计，见第 3 条）。
-3. **两路估计 + 一致门控**：TAC 官方校验器只接受 `oriPercentage ± DEFAULT_TOLERANT(0.02)`（按 250 px 行程算约 **±5 px**），单个估计的偏差就够吃掉容错窗。适配器因此同时算**色域掩膜质心**与**模板匹配**（`#tianai-captcha-slider-move-img` 对背景做 `Canny` + `TM_CCOEFF_NORMED`，即 `ddddocr.slide_match` 的路线）：两者相差 ≤ `SWUDK_TAC_AGREE_PX`（默认 12 背景像素）才提交并采用模板值；**相差过大就换图不提交**（换图比白提交便宜）。为什么必须两路：夹具实测把缺口压暗后，模板峰值能从真值跑掉 100 px，而它的分数仍高于阈值——只看分数拦不住。**前提是先给模板设可信阈值**：模板分数低于 `SWUDK_TAC_TM_MIN_SCORE` 时直接丢弃（不参与门控），否则一个噪声级读数会把唯一可用的掩膜一路否决到底——2027-01-02 实测学校这批图模板分数只有 0.07–0.16（15 次全部如此，说明 `Canny` + `TM_CCOEFF_NORMED` 在这批图上不成立），而门控生效时一轮 15 张只拖了 1 次。最后一次机会无条件拖（沿用掩膜口径），不会出现整轮零提交。
-4. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
-5. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
-6. **抓不到响应不算被拒**：拖完之后等 `/cas/check` 的窗口是 `SWUDK_TAC_CHECK_WAIT`（默认 8 秒，抓到就立刻返回）。2027-01-01 的 15 连败里有 10 次是**空捕获**——4 秒窗口等不到响应，看起来和被拒一模一样；同一晚还出现四次**距离完全相同**的尝试（`D=106.2` 三次、`D=26.8` 三次），因为 `openSliderImage_()` 有时把同一张图换回来。适配器现在按背景 data URL 的哈希认图，换回旧图就把目标点按 5/−5/10/−10/15 像素错开，日志里多带 `bg=<hash>` 与 `repeat` 便于事后核对。
-7. **已成功即跳过**：五个时点里任一记成成功终态（`1`/`2`/`5`）后，后续时点读到当日已有成功记录就直接退出 0，不再重复登录学校接口；`SWUDK_SKIP_IF_DONE=0` 可关掉该兜底。
+2. **TAC 滑块自动识别**：读取 `tianai-captcha-slider-bg-img` 背景图与小图 `tianai-captcha-slider-move-img`（SDK 的 `loadCaptchaForData` 把 `templateImage` 放进后者；按「第一张比背景小的 `<img>`」挑会挑到校徽之类，模板匹配就永远是 `None`），再按**实测缩放比** `bg.clientWidth / bg.naturalWidth`（本例 600 → 300，正好 0.5）换算成 CSS 拖拽距离。**每张图片只提交一次**，失败立即 `openSliderImage_()` 换图重来，轨迹用缓出曲线 + 纵向抖动 + 过冲回补：tianai 在提交被拒后会自行换图，旧的「同一张图 ±40 px 扫 21 档」其实一直在拿过期坐标连打。
+3. **提交的坐标是洞的左边缘，不是中心**：官方 `SimpleImageCaptchaValidator` 的判定式（2027-01-02 从 dromara/tianai-captcha 源码确认）是
+
+   ```java
+   oriPercentage  = randomX / backgroundImageWidth;                 // randomX = 洞的左边缘
+   calcPercentage = (lastTrack.x - firstTrack.x) / bgImageWidth;    // 客户端上报的轨迹位移
+   |calc - ori| <= tolerant,  DEFAULT_TOLERANT = 0.02
+   ```
+
+   容错是**背景宽度的 2%**，本例 600 px ⇒ **±12 背景像素**（早前文档写的「按 250 px 行程算 ±5 px」是错的）。旧实现交的是色域掩膜连通域的**质心**，比左边缘多算约半个拼图（≈30 px = 容错窗的 2.5 倍），这大概就是历史 2.7 %（6/225）通过率的主因。
+4. **洞的检测 = 「彩度压制」**：真图实测（`SWUDK_TAC_SAMPLE_DIR` 抓的 15 组）里，洞是**半透明灰拼图罩在照片上**，灰度随背景变（熊上中灰、海上浅灰），所以任何固定 HSV 阈值都必然失败；但灰罩必然把底下的照片**向灰色拉**，于是洞内彩度显著低于贴着洞外 2 px 环的自然彩度：
+
+   ```
+   压制度 = (彩度环 − 彩度内) / (彩度环 + 1)
+   ```
+
+   用**比值**而不是绝对差（绝对差会偏向高彩度的花丛：9/13 vs 8/13），洞外彩度低于 `SWUDK_TAC_EDGE_MIN_RING_CHROMA`（默认 4）处判不可判（天空、水面里这条线索本就无效）。小图是 **110×360 的全高画布**，其 alpha 包围盒直接给出洞的 y，二维搜索因此降成一维（`SWUDK_TAC_EDGE_Y_SLACK` 留 3 行渲染余量）。13 张有人工真值的图上 **±12 px 命中 9 张、中位误差 8 px**，同一套形态学下旧色域掩膜只有 **1/15**。
+5. **不再做多路一致门控**：`Canny` + `TM_CCOEFF_NORMED`（`ddddocr.slide_match` 那条路线）在学校这批图上只有 **0.07–0.16** 分——洞是灰罩、小图是原图内容，边缘根本不同源，所以社区说的「七成把握」在这里不成立。它此前还拿过否决权：01:23 的探针里一轮 15 张只拖了 1 次（噪声级模板读数连挡 14 次）。现在掩膜与模板只写进日志做**漂移对照**（`delta=` 是左边缘估计与旧掩膜之差，突然变大说明学校换了渲染方式），提交一律用彩度估计。
+6. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
+7. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
+8. **抓不到响应不算被拒**：拖完之后等 `/cas/check` 的窗口是 `SWUDK_TAC_CHECK_WAIT`（默认 8 秒，抓到就立刻返回）。2027-01-01 的 15 连败里有 10 次是**空捕获**——4 秒窗口等不到响应，看起来和被拒一模一样；同一晚还出现四次**距离完全相同**的尝试（`D=106.2` 三次、`D=26.8` 三次），因为 `openSliderImage_()` 有时把同一张图换回来。适配器现在按背景 data URL 的哈希认图，换回旧图就把目标点按 5/−5/10/−10/15 像素错开，日志里多带 `bg=<hash>` 与 `repeat` 便于事后核对。
+9. **已成功即跳过**：五个时点里任一记成成功终态（`1`/`2`/`5`）后，后续时点读到当日已有成功记录就直接退出 0，不再重复登录学校接口；`SWUDK_SKIP_IF_DONE=0` 可关掉该兜底。
 
 ## 接口契约（2026-12-31 实测）
 

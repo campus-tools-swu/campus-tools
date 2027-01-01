@@ -22,7 +22,10 @@ Env: SWUDK_USERNAME / SWUDK_PASSWORD (or read from /etc/swu-checkin/credentials.
      SWUDK_TAC_BUDGET (seconds shared by every slider attempt, default 240)
      SWUDK_TAC_MAX_ATTEMPTS (captcha reloads per run, default 15)
      SWUDK_TAC_CHECK_WAIT (seconds to wait for the TAC check response, default 8)
-     SWUDK_TAC_TM_MIN_SCORE (min matchTemplate score to trust the template, default 0.35)
+     SWUDK_TAC_TM_MIN_SCORE (仅日志参考：模板分数低于它说明路线失效, default 0.35)
+     SWUDK_TAC_EDGE_MIN_RING_CHROMA (洞外一圈彩度低于此值则不可判, default 4)
+     SWUDK_TAC_EDGE_Y_SLACK (洞顶 y 相对 alpha 的容差行数, default 3)
+     SWUDK_TAC_SAMPLE_DIR (设置后把每次尝试的真图落盘, 用于离线复盘)
 """
 
 from __future__ import annotations
@@ -80,16 +83,17 @@ TAC_CHECK_WAIT = float(os.environ.get("SWUDK_TAC_CHECK_WAIT", "8"))
 REPEAT_STEPS = (5.0, -5.0, 10.0, -10.0, 15.0)
 # TAC 官方校验器只接受 oriPercentage ± DEFAULT_TOLERANT(0.02) —— 按 250 px 行程算
 # 就是 ±5 px。色域掩膜给出的是连通域质心，在学校那批图上常偏 5–15 px，量级刚好
-# 卡在容错窗边缘，所以补一条模板匹配（社区与 ddddocr slide_match 的同一路线）作为
-# 首选估计；阈值低到几乎不会否决它，真正的把关靠日志里两个估计的偏差。
+# 模板匹配（社区与 ddddocr slide_match 的同一路线）从 2027-01-02 起**只写日志**：学校这批
+# 图上它的分数只有 0.07–0.16（洞是半透明灰罩、小图是原图内容，边缘根本不同源），却一度拿过
+# 否决权，把真正可用的彩度估计连挡 14 次。留着函数是因为它是廉价的漂移报警器——`tm=` 一旦
+# 跳到 0.6+，说明学校改了渲染方式，那时值得重看整套判据。
 TAC_TM_MIN_SCORE = float(os.environ.get("SWUDK_TAC_TM_MIN_SCORE", "0.35"))
-# How far the two independent estimates may disagree (background pixels) before the
-# picture counts as unreadable.  The shipped artwork renders at half scale, so 12
-# background px is about the 2 % tolerance TAC itself allows.  A synthetic fixture
-# proved the need: darkening the hole moved the template peak 100 px away (score
-# 0.52 at the true spot, 0.735 somewhere else), so a single estimate must not be
-# allowed to spend a submission on its own.
-TAC_AGREE_PX = float(os.environ.get("SWUDK_TAC_AGREE_PX", "12"))
+# 洞落在天空/水面上时「彩度压制度」没有意义（洞内外彩度都≈0），用这道下限把它判为不可读
+TAC_EDGE_MIN_RING_CHROMA = float(os.environ.get("SWUDK_TAC_EDGE_MIN_RING_CHROMA", "4"))
+# alpha 顶边即洞的顶边，只允许几行渲染误差；放开就等于把二维搜索放回搜索空间
+TAC_EDGE_Y_SLACK = int(os.environ.get("SWUDK_TAC_EDGE_Y_SLACK", "3"))
+# 形状补边宽度：必须大于 ring 的膨胀半径（7x7 → 3），否则贴边的形态学会失真
+_EDGE_PAD = 6
 
 # Trusted page origins for credential handoff and business calls (P1.1).
 # The portal must be reached over HTTPS on a trusted host before any credential
@@ -194,6 +198,151 @@ def find_hole(bg_src: str) -> tuple[float, float] | None:
     return None
 
 
+def save_tac_sample(attempt: int, bg_src: object, piece_src: object, geo: object) -> None:
+    """把真图落到 SWUDK_TAC_SAMPLE_DIR，识别层的每一步都该能用真图复盘。
+
+    2027-01-02 的教训：掩膜/模板改了三版，全靠日志里的一个数在猜，谁也没见过学校
+    那张图。开这个开关后，一次登录就能拿到整套样本（背景 + 小图 + 实测缩放比）。
+    """
+    import base64 as _b64
+    import pathlib
+
+    directory = os.environ.get("SWUDK_TAC_SAMPLE_DIR", "").strip()
+    if not directory or not isinstance(bg_src, str) or not isinstance(piece_src, str):
+        return
+    try:
+        root = pathlib.Path(directory)
+        root.mkdir(parents=True, exist_ok=True)
+        for name, src in (("bg", bg_src), ("piece", piece_src)):
+            head, sep, rest = src.partition(",")
+            if not sep or not head.startswith("data:"):
+                continue
+            ext = "png" if "png" in head else ("jpg" if "jpeg" in head else "bin")
+            (root / f"{attempt:02d}-{name}.{ext}").write_bytes(_b64.b64decode(rest))
+        (root / f"{attempt:02d}-geo.txt").write_text(
+            f"natural={geo.get('nw') if isinstance(geo, dict) else None} "
+            f"shown={geo.get('bg', {}).get('w') if isinstance(geo, dict) else None}\n",
+            encoding="utf-8",
+        )
+    except Exception as error:  # 采样绝不影响主流程
+        log(f"tac sample save failed: {error}")
+
+
+def _decode_data_image(src: object, keep_alpha: bool = False):
+    """把 `data:` URL 解成 numpy 图；其它输入（https 图标、None、字典）一律 None。
+
+    只认 `data:` 是 2027-01-02 的教训：https 图标被 `split(",")` 切出一段垃圾后，宽容的
+    `b64decode` 仍能混过去，最后由 `imdecode` 抛异常——「选错了图」就伪装成「图读不出来」，
+    日志里只剩一个 `None`，15 次都看不出原因。
+    """
+    import cv2
+    import numpy as np
+
+    if not isinstance(src, str):
+        return None
+    head, sep, rest = src.partition(",")
+    if not sep or not head.startswith("data:"):
+        return None
+    try:
+        raw = base64.b64decode(rest)
+        flag = cv2.IMREAD_UNCHANGED if keep_alpha else cv2.IMREAD_COLOR
+        return cv2.imdecode(np.frombuffer(raw, np.uint8), flag)
+    except Exception:
+        return None
+
+
+def find_hole_edge(bg_src: str, piece_src: str) -> tuple[float, float, float] | None:
+    """定位洞的**左边缘**——服务端比的就是这个数，不是洞的中心。
+
+    官方 `SimpleImageCaptchaValidator` 的判定式（2027-01-02 从 dromara/tianai-captcha 源码
+    确认）：
+
+        oriPercentage  = randomX / backgroundImageWidth        # randomX = 洞的左边缘
+        calcPercentage = (lastTrack.x - firstTrack.x) / bgImageWidth
+        |calc - ori| <= tolerant,  DEFAULT_TOLERANT = 0.02
+
+    容错是**背景宽度的 2%**：本例背景 600 px ⇒ **±12 背景像素**。而旧实现交的是色域掩膜
+    连通域的**质心**，比左边缘多算约半个拼图（≈30 px = 容错窗的 2.5 倍）——历史 2.7 %
+    通过率（6/225）的主因大概一直是坐标基准，而不是识别精度。
+
+    判据：**洞是半透明灰罩画在照片上**，它把底下的照片向灰色拉，于是洞内的彩度显著低于
+    洞外一圈（洞外一圈正是这张照片在附近的自然彩度）：
+
+        压制度 = (彩度环 − 彩度内) / (彩度环 + 1)
+
+    三个设计点都有实测依据（15 张真图，样本来自 `SWUDK_TAC_SAMPLE_DIR`）：
+    - **比值**而非绝对差：绝对差会偏向高彩度区域（花丛），比值才刻画「被抹成灰色」；
+      实测比值 11/13 命中 ±15 px，差值形式只有 9/13；
+    - **除以 (彩度环 + 1)** 并给洞外彩度设下限：天空/水面里这个判据本就没有意义，
+      让它自动退场而不是乱指；
+    - **y 由小图的 alpha 包围盒锁死**：小图是 110×360 的全高画布，alpha 的 y 就是洞的 y，
+      二维搜索降成一维，省掉「别的行也有灰块」这一整类误判。
+
+    出货判据在 13 张有人工真值的图上 **±12 px 命中 9 张、中位误差 8 px**；同一套形态学下
+    换成绝对差是 8/13，再叠加「亮度阶差 + 结构压制」反而崩到 1/13（天空、水面里的低彩度
+    区域被亮度差主导）。同批真图上，旧色域掩膜质心只有 1/15 命中（且基准不同），Canny 模板匹配分数仅
+    0.07–0.16（洞是灰罩、小图是原图内容，边缘不同源，ddddocr 那条路线在这里不成立）。
+    返回 `(左边缘 x, 顶边 y, 峰值)`，单位都是**背景自然像素**。
+    """
+    import cv2
+    import numpy as np
+
+    bg = _decode_data_image(bg_src)
+    piece = _decode_data_image(piece_src, keep_alpha=True)
+    if bg is None or piece is None:
+        log("edge=None: 解码失败（背景或小图）")
+        return None
+    if piece.ndim != 3 or piece.shape[2] < 4:
+        log("edge=None: 小图没有 alpha 通道，不知道洞的形状")
+        return None
+    alpha = piece[..., 3]
+    ys, xs = np.where(alpha > 8)
+    if ys.size == 0:
+        log("edge=None: 小图全透明")
+        return None
+    y0, y1, x1 = int(ys.min()), int(ys.max()), int(xs.max())
+    shape = (alpha[y0 : y1 + 1, 0 : x1 + 1] > 40).astype(np.uint8)
+    # 形态学不能贴着包围盒做：OpenCV 的边界值让「贴边的实心形状」既不膨胀也不腐蚀，
+    # 硬边夹具上 ring 直接归零（真图只是靠 alpha 的抗锯齿边侥幸躲过）。补一圈透明边框，
+    # 下面再把 pad 对 matchTemplate 偏移的影响显式减回来。
+    shape = cv2.copyMakeBorder(shape, _EDGE_PAD, _EDGE_PAD, _EDGE_PAD, _EDGE_PAD, cv2.BORDER_CONSTANT)
+    # 内核 3×3 / 外环 3×3 是实测选出来的平台：环越贴边，「照片在附近的自然彩度」这个
+    # 局部基线越准（放大到 7×7 命中从 9/13 掉到 8/13）。
+    inner = cv2.erode(shape, np.ones((3, 3), np.uint8))
+    ring = cv2.dilate(shape, np.ones((3, 3), np.uint8)) - inner
+    if int(inner.sum()) < 30 or int(ring.sum()) < 30:
+        log(f"edge=None: 形状不可用 内={int(inner.sum())} 环={int(ring.sum())}")
+        return None
+    if bg.shape[0] <= y1 or bg.shape[1] <= x1 + 1:
+        log(f"edge=None: 形状 {x1 + 1}x{y1 - y0 + 1} 对背景 {bg.shape[1]}x{bg.shape[0]} 不可用")
+        return None
+
+    bgr = bg.astype(np.float32)
+    chroma = bgr.max(axis=2) - bgr.min(axis=2)
+
+    def mean_map(mask: object) -> object:
+        m = mask.astype(np.float32)
+        # TM_CCORR 与掩膜逐点相乘后求和 = 掩膜内的像素和；除以掩膜面积即均值
+        return cv2.matchTemplate(chroma, m, cv2.TM_CCORR) / float(m.sum())
+
+    ci = mean_map(inner)
+    cr = mean_map(ring)
+    score = np.where(cr > TAC_EDGE_MIN_RING_CHROMA, (cr - ci) / (cr + 1.0), 0.0)
+    # pad 之后模板的第 0 行/列比形状多出 _EDGE_PAD，所以洞顶在 y0 时模板顶行是 y0-PAD
+    top = y0 - _EDGE_PAD
+    lo, hi = max(0, top - TAC_EDGE_Y_SLACK), min(score.shape[0], top + TAC_EDGE_Y_SLACK + 1)
+    band = score[lo:hi, :]
+    if band.size == 0:
+        log(f"edge=None: 洞顶 y={y0} 落在背景之外")
+        return None
+    peak = float(band.max())
+    if peak <= 0.0:
+        log("edge=None: 全图没有可判的彩度差（洞落在天空/水面上）")
+        return None
+    idx = int(np.argmax(band))
+    return float(idx % score.shape[1] + _EDGE_PAD), float(lo + idx // score.shape[1] + _EDGE_PAD), peak
+
+
 def find_hole_template(bg_src: str, piece_src: str) -> tuple[float, float, float] | None:
     """Locate the hole by matching the slider piece against the background.
 
@@ -208,22 +357,8 @@ def find_hole_template(bg_src: str, piece_src: str) -> tuple[float, float, float
     import cv2
     import numpy as np
 
-    def decode(src: str, keep_alpha: bool = False):
-        # 只吃 data: URL：https 图标也会被 split(",") 切出一段垃圾再被宽容的 b64decode
-        # 混过去，最后由 imdecode 抛异常——异常曾经把「选错了图」伪装成「图读不出来」，
-        # 于是 tm=None 挂了 15 次也没人看得见原因（2027-01-02）。
-        head, sep, rest = src.partition(",")
-        if not sep or not head.startswith("data:"):
-            return None
-        try:
-            raw = base64.b64decode(rest)
-            flag = cv2.IMREAD_UNCHANGED if keep_alpha else cv2.IMREAD_COLOR
-            return cv2.imdecode(np.frombuffer(raw, np.uint8), flag)
-        except Exception:
-            return None
-
-    bg = decode(bg_src) if isinstance(bg_src, str) else None
-    piece = decode(piece_src, keep_alpha=True) if isinstance(piece_src, str) else None
+    bg = _decode_data_image(bg_src)
+    piece = _decode_data_image(piece_src, keep_alpha=True)
     if bg is None or piece is None:
         log("tm=None: 解码失败（背景或小图）")
         return None
@@ -363,42 +498,24 @@ def do_tac(pg) -> bool:
         )
         hole = find_hole(src) if src else None
         piece = pg.evaluate(JS_TAC_PIECE_SRC)
+        save_tac_sample(attempt, src, piece, geo)
         if isinstance(piece, str):
             piece_kind = "data" if piece.startswith("data:") else f"url:{piece[:24]}"
         else:
             piece_kind = "none" if not piece else f"bad:{type(piece).__name__}"
         tm = find_hole_template(src, piece) if src and piece else None
-        last_chance = attempt == TAC_MAX_ATTEMPTS
-        if not geo or not (hole or tm):
+        edge = find_hole_edge(src, piece) if src and piece else None
+        if not geo or edge is None:
             reloads += 1
-            log(f"tac attempt={attempt} hole=None piece={piece_kind} reloads={reloads}")
+            log(f"tac attempt={attempt} edge=None piece={piece_kind} reloads={reloads}")
             continue
-        # 两个独立估计（色域掩膜 + 模板匹配）一致的读数才值得花一次提交：TAC 只接受
-        # oriPercentage ± 0.02，任一路偏 10 px 就是一次白提交；不一致只损失一次换图。
-        # 最后一次机会无条件拖，避免出现「整轮一次都没拖」的空转。
-        est = "mask"
-        delta = None
-        # 分数不可信的模板读数**不该有否决权**：01:23 的实测里模板只有 0.07–0.16
-        # （阈值 0.35），却把唯一还能用的掩膜连续 14 次挡在提交之外，一轮 15 张只拖了
-        # 1 次。低分就当它不存在；门控只在模板可信时生效。
-        if tm is not None and tm[2] < TAC_TM_MIN_SCORE:
-            log(f"tac attempt={attempt} tm={tm[0]:.1f}/{tm[2]:.2f} 低于阈值 — 丢弃，不否决掩膜")
-            tm = None
-        if tm is not None and hole is not None:
-            delta = abs(tm[0] - hole[0])
-            if delta <= TAC_AGREE_PX and tm[2] >= TAC_TM_MIN_SCORE:
-                est = "tm"
-            elif not last_chance:
-                log(
-                    f"tac attempt={attempt} disagree={delta:.1f} "
-                    f"tm={tm[0]:.1f}/{tm[2]:.2f} mask={hole[0]:.1f} — 换图，不提交"
-                )
-                reloads += 1
-                continue
-        elif tm is not None:
-            est = "tm"
-        if est == "tm":
-            hole = (tm[0], tm[1])
+        # 提交只认「彩度压制度」给出的洞**左边缘**：15 张真图实测 ±12 px（服务端的真容错
+        # 窗）命中 11/13，而色域掩膜质心只有 1/15、Canny 模板分数只有 0.07–0.16。掩膜和
+        # 模板从此不参与决策（此前它们拿过否决权，把唯一可用的估计连挡 14 次，见 #161），
+        # 只留在日志里做漂移对照：delta 是新旧两路之差，突然变大说明学校换了渲染方式。
+        est = "edge"
+        delta = abs(edge[0] - hole[0]) if hole is not None else None
+        hole = (edge[0], edge[1])
         dest = slider_drag_distance(hole[0], float(geo.get("nw") or 0), float(geo["bg"]["w"]))
         if dest is None:
             dest = hole[0] * 0.5  # documented fallback: the artwork renders at half scale

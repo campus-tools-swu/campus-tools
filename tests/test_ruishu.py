@@ -521,6 +521,7 @@ def _drive_do_tac(module: ModuleType, srcs: list[str], attempts: int) -> list[fl
     module.TAC_MAX_ATTEMPTS = attempts
     module.TAC_BUDGET = 600.0
     module.find_hole = lambda _src: (120.0, 60.0)
+    module.find_hole_edge = lambda _bg, _piece: (120.0, 60.0, 1.0)
     module.slider_drag_distance = lambda _hx, _nw, _sw: 100.0
     module.drag_slider = lambda pg, btn, dest, rng: drags.append(dest)
     module.wait_tac_result = lambda pg, timeout_s=0.0: ""  # noqa: ARG005
@@ -595,8 +596,8 @@ def test_template_peak_slides_when_the_hole_loses_texture() -> None:
     """洞被压暗后，模板匹配的峰值会跑到别处 —— 所以单路估计不能独占一次提交。
 
     夹具是块状噪声图，把缺口区域乘 0.45（tianai 的缺口是压暗而非平涂）。峰值落点
-    离真值超过 TAC_AGREE_PX，而它的分数仍然高过 SWUDK_TAC_TM_MIN_SCORE，说明
-    「只看分数」拦不住这种误读；两路估计一致才提交才拦得住。
+    离真值超过 12 px（服务端真容错窗），而它的分数仍然高过 0.35，说明「只看分数」拦不住
+    这种误读——这正是模板匹配后来只被允许写日志的原因。
     """
     import cv2
     import numpy as np
@@ -607,8 +608,8 @@ def test_template_peak_slides_when_the_hole_loses_texture() -> None:
     raw[70:110, 210:250] = (raw[70:110, 210:250] * 0.45).astype(np.uint8)
     got = module.find_hole_template(_png_data_url(raw), piece_src)
     assert got is not None
-    assert abs(got[0] - want_x) + abs(got[1] - want_y) > module.TAC_AGREE_PX, "这版夹具已经不再误判，请重看这条证据"
-    assert got[2] > module.TAC_TM_MIN_SCORE, "分数高于阈值却仍然错位：阈值单独不够，一致门控是必需的"
+    assert abs(got[0] - want_x) + abs(got[1] - want_y) > 12.0, "这版夹具已经不再误判，请重看这条证据"
+    assert got[2] > module.TAC_TM_MIN_SCORE, "分数高于阈值却仍然错位：所以分数不能单独把关"
 
 
 def test_find_hole_template_rejects_unusable_inputs() -> None:
@@ -620,19 +621,96 @@ def test_find_hole_template_rejects_unusable_inputs() -> None:
     assert module.find_hole_template(piece_src, bg_src) is None  # 滑块图比背景大 -> 不猜
 
 
+TAC_SAMPLES = Path(__file__).resolve().parent / "fixtures" / "tac"
+
+# 2027-01-02 从生产抓的 15 组真图里挑出的夹具。want 是**人工**在 50 px 网格上读出、
+# 再用小图 alpha 轮廓叠回原图核对过的洞左边缘（单位：背景自然像素）。
+TAC_EDGE_TRUTH = {"01": 193, "03": 248, "11": 158, "14": 158}
+
+
+def _tac_sample(name: str, kind: str) -> str:
+    ext, mime = ("jpg", "image/jpeg") if kind == "bg" else ("png", "image/png")
+    raw = (TAC_SAMPLES / f"{name}-{kind}.{ext}").read_bytes()
+    return f"data:{mime};base64," + base64.b64encode(raw).decode()
+
+
+@pytest.mark.parametrize("name,want", sorted(TAC_EDGE_TRUTH.items()))
+def test_find_hole_edge_locks_onto_the_real_hole(name: str, want: float) -> None:
+    """真图夹具：估计的洞左边缘必须落在服务端 ±12 px 容错窗里（旧掩膜只有 1/15）。
+
+    这批图也钉住了判据的**形式**：比值 11/13，绝对差 9/13；再叠一项「结构压制」会把
+    03 号从 +0 px 带到 +128 px。证据见 docs/ruishu-waf.md。
+    """
+    module = _load_adapter()
+    got = module.find_hole_edge(_tac_sample(name, "bg"), _tac_sample(name, "piece"))
+    assert got is not None, name
+    assert abs(got[0] - want) <= 12, f"{name}: 估计 {got[0]:.0f}，人工真值 {want}"
+
+
+def test_find_hole_edge_known_miss_is_pinned() -> None:
+    """09 号是实测两个失败样本之一：洞落在水面上，洞内外彩度都≈0，判据无从下手。
+
+    钉住它的**错误**读数，是让以后换判据必须显式交代这条，而不是悄悄漂移。
+    """
+    module = _load_adapter()
+    got = module.find_hole_edge(_tac_sample("09", "bg"), _tac_sample("09", "piece"))
+    assert got is not None
+    assert got[0] == pytest.approx(25.0, abs=12.0), "这里读到 25、真值 285：已知失败"
+    assert got[1] == pytest.approx(140.0, abs=1.0), "y 必须直接来自小图 alpha"
+
+
+def _tianai_style_captcha(hole_x: int = 210, hole_y: int = 60, size: int = 34):
+    """按 tianai 的真实渲染方式合成：彩色照片，洞处盖一层半透明灰；小图是洞处的原图内容。"""
+    import cv2
+    import numpy as np
+
+    rng = np.random.default_rng(11)
+    photo = cv2.GaussianBlur(rng.integers(0, 256, (120, 600, 3), dtype=np.uint8), (5, 5), 0)
+    patch = photo[hole_y : hole_y + size, hole_x : hole_x + size]
+    bg = photo.copy()
+    bg[hole_y : hole_y + size, hole_x : hole_x + size] = (0.45 * 128 + 0.55 * patch).astype(np.uint8)
+    piece = np.zeros((120, size, 4), np.uint8)  # 与真图同构：全高画布 + 一块拼图
+    piece[hole_y : hole_y + size, 0:size, :3] = patch
+    piece[hole_y : hole_y + size, 0:size, 3] = 255
+    return _png_data_url(bg), _png_data_url(piece), float(hole_x), float(hole_y)
+
+
+def test_find_hole_edge_reads_a_synthetic_overlay_render() -> None:
+    """前提测试：判据依赖「灰罩把彩度压平」，在按真实渲染方式合成的图上必须读准。"""
+    module = _load_adapter()
+    bg_src, piece_src, want_x, want_y = _tianai_style_captcha()
+    got = module.find_hole_edge(bg_src, piece_src)
+    assert got is not None
+    assert abs(got[0] - want_x) <= 3.0, f"合成洞在 {want_x}，估计到 {got[0]:.0f}"
+    # y 由 alpha 给出、只留 TAC_EDGE_Y_SLACK 行余量；实心方块在该窗口内并列，取到边缘是正常的
+    assert abs(got[1] - want_y) <= module.TAC_EDGE_Y_SLACK
+
+
+def test_find_hole_edge_refuses_unusable_inputs() -> None:
+    import numpy as np
+
+    module = _load_adapter()
+    bg_src, piece_src, _wx, _wy = _tianai_style_captcha()
+    assert module.find_hole_edge(bg_src, "https://cas.example.edu.cn/logo.png") is None
+    assert module.find_hole_edge("https://cas.example.edu.cn/bg.png", piece_src) is None
+    assert module.find_hole_edge(bg_src, _png_data_url(np.zeros((120, 34, 3), np.uint8))) is None
+
+
 def _drive_estimate(
     module: object,
-    tm_result: tuple[float, float, float] | None,
+    edge_result: tuple[float, float, float] | None,
     *,
+    tm_result: tuple[float, float, float] | None = (192.0, 226.0, 0.09),
     mask_result: tuple[float, float, float] | None = (100.0, 60.0, 900.0),
     attempts: int = 1,
 ) -> list[float]:
-    """按给定的两路估计跑 do_tac（check 一律「未通过」），返回真正拖过的目标距离。"""
+    """按给定的估计跑 do_tac（check 一律「未通过」），返回真正拖过的目标距离。"""
     drags: list[float] = []
     module.TAC_MAX_ATTEMPTS = attempts
     module.TAC_BUDGET = 600.0
     module.find_hole = lambda _src: mask_result
     module.find_hole_template = lambda _bg, _piece: tm_result
+    module.find_hole_edge = lambda _bg, _piece: edge_result
     module.slider_drag_distance = lambda hole_x, _nw, _sw: hole_x
     module.drag_slider = lambda pg, btn, dest, rng: drags.append(dest)
     module.wait_tac_result = lambda pg, timeout_s=0.0: ""  # noqa: ARG005
@@ -640,30 +718,35 @@ def _drive_estimate(
     return drags
 
 
-def test_do_tac_submits_when_the_two_estimates_agree() -> None:
-    """两路一致（差 5 px < 12）就提交，并采用模板匹配那个更硬的答案。"""
+def test_do_tac_submits_the_left_edge_on_every_picture() -> None:
+    """左边缘估计可用就每张都拖。
+
+    实测这个估计在服务端的 ±12 px 容错窗内命中 11/13，所以「换图不提交」才是浪费；
+    旧的一致门控（#154/#161）之所以要省提交，是因为那时两路估计都不可信。
+    """
     module = _load_adapter()
-    drags = _drive_estimate(module, (105.0, 60.0, 0.9), attempts=3)
-    assert drags[0] == 105.0, "一致时应采用模板匹配的结果"
+    drags = _drive_estimate(module, (192.0, 226.0, 1.6), attempts=3)
+    # 假页面每次都回同一张图，所以后两拖带着「重复图」抖动，这里只要求张张都拖
+    assert len(drags) == 3 and drags[0] == 192.0, f"实际拖了 {drags}"
 
 
-def test_do_tac_refuses_to_burn_a_submission_on_disagreement() -> None:
-    """两路差 100 px：前两次换图，最后一次无条件拖（沿用今天的掩膜口径）。"""
+def test_do_tac_ignores_the_template_when_it_disagrees() -> None:
+    """模板在学校图上只有 0.07–0.16 分，它不同意也不能挡住提交（#161 的教训）。"""
     module = _load_adapter()
-    drags = _drive_estimate(module, (200.0, 60.0, 0.9), attempts=3)
-    assert len(drags) == 1, "不一致的图不该花提交预算，但不能整轮一次都不拖"
-    assert drags[0] == 100.0, "无条件兜底那一拖要维持现状（掩膜），别引入新变量"
+    drags = _drive_estimate(module, (192.0, 226.0, 1.6), tm_result=(400.0, 60.0, 0.09), attempts=1)
+    assert drags == [192.0]
 
 
-def test_do_tac_uses_the_template_when_the_mask_finds_nothing() -> None:
-    """掩膜找不到孔（历史上 58% 的尝试）时，模板匹配独路也要拖，不能空转。"""
+def test_do_tac_never_submits_the_mask_centroid() -> None:
+    """掩膜质心（100）比洞左边缘（192）差半个拼图——历史 2.7% 的那个坐标基准偏差。"""
     module = _load_adapter()
-    assert _drive_estimate(module, (200.0, 60.0, 0.9), mask_result=None, attempts=3)[0] == 200.0
+    drags = _drive_estimate(module, (192.0, 226.0, 1.6), mask_result=(100.0, 60.0, 900.0), attempts=1)
+    assert drags == [192.0]
 
 
-def test_do_tac_still_reloads_when_neither_estimate_reads_the_picture() -> None:
+def test_do_tac_still_reloads_when_the_edge_estimator_reads_nothing() -> None:
     module = _load_adapter()
-    assert _drive_estimate(module, None, mask_result=None, attempts=3) == []
+    assert _drive_estimate(module, None, attempts=3) == []
 
 
 def _contract_messages() -> dict[int, str]:
@@ -766,9 +849,10 @@ def test_piece_selector_js_is_valid_javascript() -> None:
 def test_do_tac_ignores_a_low_score_template_instead_of_vetoing_with_it() -> None:
     """学校的图上模板分数只有 0.07–0.16（2027-01-02 01:23 实测 15 次全部如此）。
 
-    这种噪声级读数如果参与门控，会把唯一还能用的掩膜一路否决到底：那轮 15 张图只拖了
-    1 次。低分必须当它不存在，门控只在模板可信（分数过阈值）时才生效。
+    这种噪声级读数如果参与门控，会把唯一还能用的估计一路否决到底：那轮 15 张图只拖了
+    1 次（#161 因此规定低分模板不得否决）。彩度估计出来后模板干脆不参与决策了，这条留下
+    是为了钉住「模板分数在这批图上不可信」这个实测事实本身。
     """
     module = _load_adapter()
-    drags = _drive_estimate(module, (400.0, 60.0, 0.09), attempts=3)
-    assert drags[0] == 100.0, "分数不够的模板不该抢走提交，也不该挡住掩膜"
+    drags = _drive_estimate(module, (150.0, 60.0, 1.0), tm_result=(400.0, 60.0, 0.09), attempts=1)
+    assert drags == [150.0], "模板分数不够、位置也不同，绝不能反过来决定拖到哪里"
