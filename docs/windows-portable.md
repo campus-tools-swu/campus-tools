@@ -12,7 +12,7 @@
 4. 右键 ZIP 选择“全部解压缩”，放到当前用户可访问的本地目录，例如 `文档\SWU Checkin\`。目录可以有空格和中文
 5. 双击解压目录中的 `SWUCheckin.exe`。默认仅恢复本地状态，不联网、登录、提交签到或新建计划任务。先阅读包内 `README-PORTABLE.txt`
 
-当前发行文件为 `SWUCheckin-4.0.0-win-x64-Portable.zip`，下载见 [v4.0.0](https://github.com/campus-tools-swu/campus-tools/releases/tag/v4.0.0)。完整 ZIP 内附来源信息、项目与第三方（含 Rust crate、Slint `Royalty-free 2.0`、ONNX Runtime `1.23.2` 与 `ddddocr 1.6.1`）许可与逐文件校验。旧版 `v2.4.1` 文件和许可要求按原发行说明保留。
+当前发行文件为 `SWUCheckin-4.0.0-win-x64-Portable.zip`，下载见 [v4.0.0](https://github.com/campus-tools-swu/campus-tools/releases/tag/v4.0.0)。完整 ZIP 内附来源信息、项目与第三方（含 Rust crate、Slint `Royalty-free 2.0`、ONNX Runtime `1.23.2` 与 `ddddocr 1.6.1`）许可与逐文件校验。
 
 GitHub 自动生成的 `Source code (zip)` 是源码，不是免安装程序。安装程序 `*-Setup.exe`、Python wheel/sdist、Actions 外层 ZIP 与内部 `*-Portable.zip` 是不同文件。
 
@@ -29,7 +29,7 @@ DPAPI、显式保存、只读探测、正式签到确认和错误处理均沿用
 
 ## 移动、升级、删除与计划任务
 
-只手动使用且没有启用计划任务时，关闭应用后即可移动完整目录再打开。从旧版 Python `v2.4.1` 升级请完整解压新包到新目录或替换整个应用目录（**不要保留旧 Python 的 `_internal` 目录，也不要在运行时覆盖**）。
+只手动使用且没有启用计划任务时，关闭应用后即可移动完整目录再打开。升级时完整解压新包到新目录，或整体替换应用目录（**不要在正在运行的目录上直接覆盖**）。
 
 如果曾明确启用 `SWUCheckin-Desktop`：任务保存启用时的 EXE **绝对路径**，不会随目录移动，也不会自动升级。
 

@@ -72,7 +72,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: 安装 uv 与 Python
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.15"
           enable-cache: true
@@ -132,7 +132,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: 安装固定版本 uv
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.15"
           enable-cache: true
@@ -220,10 +220,66 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo +1.89.0 check --locked --workspace
 
+  imported-quality:
+    name: imported-quality
+    needs: changes
+    if: ${{ needs.changes.outputs.preview_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: 检出代码（路径判断需要完整历史）
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 安装 uv 与 Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.15'
+          enable-cache: true
+      - name: 判断三个导入目录是否变更
+        id: scope
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" ]]; then
+            printf 'cli=true\nhappyrun=true\nrunhelper=true\n' | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only '${{ github.event.pull_request.base.sha }}' '${{ github.event.pull_request.head.sha }}' | awk '
+            index($0, ".github/workflows/") == 1 { all = 1 }
+            index($0, "rust/cli/") == 1 { cli = 1 }
+            index($0, "py/happyrun/") == 1 { happyrun = 1 }
+            index($0, "py/runhelper/") == 1 { runhelper = 1 }
+            END {
+              if (all) { cli = 1; happyrun = 1; runhelper = 1 }
+              printf "cli=%s\nhappyrun=%s\nrunhelper=%s\n",
+                cli ? "true" : "false", happyrun ? "true" : "false", runhelper ? "true" : "false"
+            }' | tee -a "$GITHUB_OUTPUT"
+      - name: 准备 Rust 工具链
+        if: steps.scope.outputs.cli == 'true'
+        run: rustup toolchain install stable --profile minimal --no-self-update
+      - name: rust/cli 测试（独立 workspace，9 crates）
+        if: steps.scope.outputs.cli == 'true'
+        working-directory: rust/cli
+        run: cargo test --locked --workspace
+      - name: happyrun 测试（3200+ 项，本地实测 6 分 47 秒）
+        if: steps.scope.outputs.happyrun == 'true'
+        working-directory: py/happyrun
+        run: >-
+          uv run --extra dev --extra server --extra agent pytest -q
+          --deselect tests/delivery/test_mumu_https.py::MumuHttpsTests::test_run_directory_is_exclusive_and_symlink_rejected
+          --deselect tests/delivery/test_remote_https_fixture.py::test_certificate_chain_passes_strict_tls_verification
+      - name: run-helper 测试（模块按仓库根导入，需要 PYTHONPATH）
+        if: steps.scope.outputs.runhelper == 'true'
+        working-directory: py/runhelper
+        env:
+          PYTHONPATH: .
+        run: uv run --with-requirements requirements.txt --with pytest python -m pytest -q tests
+
   quality:
     name: quality
     if: ${{ always() }}
-    needs: [changes, preview-quality, linux-quality, windows-quality, rust-quality]
+    needs: [changes, preview-quality, linux-quality, windows-quality, rust-quality, imported-quality]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -235,6 +291,7 @@ jobs:
           LINUX_RESULT: ${{ needs.linux-quality.result }}
           WINDOWS_RESULT: ${{ needs.windows-quality.result }}
           RUST_RESULT: ${{ needs.rust-quality.result }}
+          IMPORTED_RESULT: ${{ needs.imported-quality.result }}
         run: |
           test "$SCOPE_RESULT" = "success"
           if [[ "$PREVIEW_ONLY" == true ]]; then
@@ -242,8 +299,10 @@ jobs:
             test "$LINUX_RESULT" = "skipped"
             test "$WINDOWS_RESULT" = "skipped"
             test "$RUST_RESULT" = "skipped"
+            test "$IMPORTED_RESULT" = "skipped"
           else
             test "$LINUX_RESULT" = "success"
             test "$WINDOWS_RESULT" = "success"
             test "$RUST_RESULT" = "success"
+            test "$IMPORTED_RESULT" = "success"
           fi

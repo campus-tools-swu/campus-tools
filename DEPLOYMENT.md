@@ -3,10 +3,18 @@
 macOS 手动桌面预览请参见 [macOS 指南](docs/macos-desktop.md)；这些前端不使用本文的 systemd timer。Android 通路已于 2027-01-01 弃用，历史文档见 [Android 指南](docs/android-client.md)。  
 如果你想直接交给 AI Agent 完成部署、升级与探活，可直接参考 **[AI Agent 辅助部署指南](docs/agent-deployment.md)**。
 
-本文适用于可信的长期在线 Linux 主机（`x86_64` 或 `aarch64`，`GLIBC >= 2.28`）。程序为一次性任务，不需要常驻 Web 服务；systemd timer 在北京时间 21:10、21:29、21:45 调度，后续运行会识别已签到状态。units 设置 `AccuracySec=30s`，不承诺精确到秒；主机关机、网络异常或学校服务不可用仍可能导致漏签。
+> **先选线**（三条线共用 `/var/lib/swu-checkin/status.json` 与 `checkin.lock`，同一账号只启用一套 timer）：
+>
+> | 情况 | 用哪条线 | 本文位置 |
+> | --- | --- | --- |
+> | **新服务器**（门户已被瑞数 WAF 拦，现状） | **v4 瑞数**：无头 Chromium + TAC 滑块，`swu-checkin-v4.timer` | 下文「v4 瑞数 WAF 适配」一节，或一条命令 `sudo bash deploy/ruishu/install-v4-server.sh` |
+> | 不想装浏览器，只要轻量轮询 | 纯 HTTP 主线：`swu-checkin-http.timer`（见 [纯 HTTP 主线](docs/http-mainline.md)） | 同节末尾 |
+> | 学校放宽 WAF 后只用 Rust 二进制直连 | Rust 直连：`swu-checkin.timer` | 本文第 1–6 步 |
+
+本文适用于可信的长期在线 Linux 主机（`x86_64` 或 `aarch64`，`GLIBC >= 2.28`）。程序为一次性任务，不需要常驻 Web 服务；systemd timer 在北京时间开窗内多次调度（Rust 直连线 21:10 / 21:29 / 21:45；v4 与纯 HTTP 线再加 22:30 / 23:00，学校实测开窗 21:00–23:30），后续运行会识别已签到状态。units 设置 `AccuracySec=30s`，不承诺精确到秒；主机关机、网络异常或学校服务不可用仍可能导致漏签。
 
 > [!IMPORTANT]
-> **v3.0.0 起默认采用官方编译的 Rust 原生二进制发行包**，不再需要目标服务器安装 Python、`uv` 或虚拟环境。只使用 [campus-tools-swu/campus-tools](https://github.com/campus-tools-swu/campus-tools) 同一稳定 tag 的发行压缩包与校验清单，不要混用第三方 fork 或不同版本的单元文件。
+> **默认交付物是官方编译的 Rust 原生二进制发行包**，二进制本身不需要目标服务器安装 Python、`uv` 或虚拟环境（只有 v4 瑞数线额外要一个 Python ≥ 3.13 的 venv + Chromium，一键脚本会装好）。只使用 [campus-tools-swu/campus-tools](https://github.com/campus-tools-swu/campus-tools) 同一稳定 tag 的发行压缩包与校验清单，不要混用第三方 fork 或不同版本的单元文件。
 
 启用自动任务表示允许以后按时正式提交，不会每次再确认。程序优先使用学校提供的寝室坐标。学校只返回地址时，程序按校区和楼栋匹配地图结果，或使用此前验证的坐标；这些来源均不能证明本人实际位置。仅在能确保每次运行都符合学校规则时启用，不符合时提前停用。
 
@@ -28,7 +36,7 @@ swu-checkin.service (专用 swu-checkin 用户)
 - 如主机网络可稳健访问学校接口或希望携带 OCR，推荐使用 `with-ocr`（内含 `libonnxruntime.so`、`common_old.onnx` 与 `charset.json`，运行时按需懒加载，`≤ 25 MiB`）；无验证码直连需求时可选 `no-ocr`（`≤ 6 MiB`）；
 - 主任务和 probe 使用无登录 shell 的 `swu-checkin` 用户；
 - 账号密码（及可选临时预置 `SWUDK_AUTH_TOKEN`）保存在 `/etc/swu-checkin/credentials.env`，权限 `0600 root:root`；认证缓存另保存在 `/var/lib/swu-checkin/auth-token-cache`（POSIX `0600`），严禁把缓存当成普通状态文件分享；
-- 正式服务显式使用 `/var/lib/swu-checkin/checkin.lock`（POSIX `flock` 与旧 Python 版互通），避免定时与手动并发；
+- 正式服务显式使用 `/var/lib/swu-checkin/checkin.lock`（POSIX `flock`），避免定时与手动并发；
 - timer 设置 `Persistent=false`，主机错过窗口后不会补跑过期任务；
 - 启用 timer 前必须通过只读 probe。运行锁不协调另一台主机或 GitHub Actions，同一账号只应保留一套正式自动调度。
 
@@ -148,7 +156,7 @@ sudo swu-checkin-set-credentials
 
 ### 可选：学校 OAuth 故障期间配置预置令牌（临时方案）
 
-当学校 OAuth 登录链出现临时故障时，支持与旧版一致的两种应急通道（`SWUDK_USERNAME` 始终必填）：
+当学校 OAuth 登录链出现临时故障时，有两种应急通道（`SWUDK_USERNAME` 始终必填）：
 
 1. **`credentials.env` 环境变量**：`sudoedit /etc/swu-checkin/credentials.env` 追加 `SWUDK_AUTH_TOKEN=<token>`（保留 `SWUDK_PASSWORD` 以便令牌失效时自动回退）。
 2. **导入到 `auth-token-cache`**（不改 `credentials.env`）：
@@ -205,44 +213,39 @@ sudo journalctl -u swu-checkin-notify.service -n 50 --no-pager
 
 ## 升级与回滚
 
-### 从旧 Python `v2.4.1` 升级到 Rust `v4.0.0`（可保留回滚路径）
+安装路径是版本化的：每个版本各自待在 `/opt/swu-checkin-releases/<tag>`，`/opt/swu-checkin-rust` 只是一个可切换的 symlink。所以升级和回滚都只是「换 symlink + `daemon-reload`」，不动状态文件。
 
-1. 记录旧目标并确认无任务正在运行：
-   ```bash
-   readlink -f /opt/swu-checkin
-   systemctl is-active swu-checkin.service swu-checkin-probe.service swu-checkin-notify.service || true
-   ```
-2. 按上文第 2 步下载并验证 `v4.0.0` 到 `/opt/swu-checkin-releases/v4.0.0` 并原子更新 `/opt/swu-checkin-rust`（保留原 `/opt/swu-checkin -> .../v2.4.1` 目录）。
-3. 备份原 unit 到 `/etc/swu-checkin/*.bak-v2.4.1` 后，切换 `swu-checkin.service` 与 `swu-checkin-probe.service` 至 Rust 路径（如仍沿用 OpenClaw，保留原 `swu-checkin-notify.service` 不变）。
-4. `sudo systemctl daemon-reload` → `systemd-analyze verify` → `sudo systemctl start swu-checkin-probe.service` 验证通过。
-
-### 从 Rust 回滚至 Python `v2.4.1`
+**升级**（v4 线一条命令做完）：
 
 ```bash
-sudo systemctl disable --now swu-checkin.timer swu-checkin-notify.timer 2>/dev/null || true
-systemctl is-active swu-checkin.service swu-checkin-probe.service swu-checkin-notify.service || true
-sudo cp -a /etc/swu-checkin/swu-checkin.service.bak-v2.4.1 /etc/systemd/system/swu-checkin.service
-sudo cp -a /etc/swu-checkin/swu-checkin-probe.service.bak-v2.4.1 /etc/systemd/system/swu-checkin-probe.service
-sudo systemctl daemon-reload
-sudo systemctl start swu-checkin-probe.service
-sudo systemctl enable --now swu-checkin.timer
-sudo swu-checkin-set-credentials --sync-notify
+sudo bash deploy/ruishu/install-v4-server.sh <新 tag>   # 下载 → 内外两层 SHA-256 → venv → unit → systemd-analyze verify
+sudo systemctl start swu-checkin-probe.service          # 只读探活，确认 Result=success
 ```
 
-（同日切换通知器时保留 `/var/lib/swu-checkin-notify` 与 `/var/lib/swu-checkin` 中的 `notified-*` / `notify-attempt-*` 防重标记，必要时次日再恢复通知 timer。）
+**回滚**（同一条路径反向走，不需要重装）：
 
-### v4 瑞数 WAF 适配（统一主线）
+```bash
+sudo systemctl disable --now swu-checkin-v4.timer swu-checkin.timer 2>/dev/null || true
+sudo ln -sfn /opt/swu-checkin-releases/<上一个 tag> /opt/swu-checkin-rust
+sudo systemctl daemon-reload
+sudo systemctl start swu-checkin-probe.service
+sudo systemctl enable --now <原来在用的 timer>
+```
 
-学校门户升级为瑞数 WAF 后，纯 `requests` 客户端可能被拦截；v4 适配器改用本机 Chromium 在无头模式完成 CAS 登录（含 TAC 滑块）并进入学工（`ehallxgdt`）应用页，业务请求在页面上下文内以 **POST `data=<json>`** 提交到 `MobileJrqdController`（自动带瑞数签名）。v4 即统一主线：`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式签到入口，状态仍写同一 `/var/lib/swu-checkin/status.json`（`0640`），通知器无需改动。
+`/var/lib/swu-checkin/` 里的 `status.json`、`coordinate-history.json` 与 `auth-token-cache` 在各版本之间共用，切换不会清空当天记录；通知器同一天切换时保留 `/var/lib/swu-checkin-notify` 与 `/var/lib/swu-checkin` 中的 `notified-*` / `notify-attempt-*` 防重标记，避免重复推送。
 
-自 2026-12-31 起，适配器只有在响应是 JSON 且 `code == "0"`、并复查 `QD_INFO.HAS_QD == "1"` 之后才记「签到成功」，`今日已打卡` 记 `2`、`不在打卡时段` 记 `0`（两者退出码均为 0）。定时为 `21:10 / 21:29 / 21:45 / 22:30 / 23:00`（Asia/Shanghai，学校窗口 21:00–23:30），当天已记成功终态后后续时点自动跳过；通知移到 `23:35` 汇总当日结论。接口契约与滑块实测见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
+## v4 瑞数 WAF 适配线（生产在用）
+
+学校门户改用瑞数 WAF 后，纯 `requests` 客户端会被拦；v4 适配器改用本机 Chromium 在无头模式完成 CAS 登录（含 TAC 滑块）并进入学工（`ehallxgdt`）应用页，业务请求在页面上下文内以 **POST `data=<json>`** 提交到 `MobileJrqdController`（自动带瑞数签名）。v4 是**当前生产在用**的签到线：`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式入口（纯 HTTP 主线为备选，不启用时不要同时挂 timer），状态仍写同一 `/var/lib/swu-checkin/status.json`（`0640`），通知器无需改动。
+
+适配器只有在响应是 JSON 且 `code == "0"`、并复查 `QD_INFO.HAS_QD == "1"` 之后才记「签到成功」，`今日已打卡` 记 `2`、`不在打卡时段` 记 `0`（两者退出码均为 0）。定时为 `21:10 / 21:29 / 21:45 / 22:30 / 23:00`（Asia/Shanghai，学校窗口 21:00–23:30），当天已记成功终态后后续时点自动跳过；通知移到 `23:35` 汇总当日结论。接口契约与滑块实测见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 
 验收与安全契约（v4 适配器内置）：
 
 - **可信来源**：凭据交付前校验页面为 `https://` 且 host 属于 `SWUDK_TRUSTED_HOSTS`（默认 `ywtb.swu.edu.cn`、`ehallxgdt.swu.edu.cn`），非可信来源直接中止；
 - **沙箱**：Chromium 保留默认沙箱（不再 `--no-sandbox`），环境不支持沙箱时停止并报告；
 - **请假保护**：提交前读取请假记录，未知（malformed）→ `DATA_ERROR` 拒写，已同意请假 → `OnLeave`（5）不提交；该接口在学工域下 404，此时降级为「未知即跳过」并写日志，不阻断签到；
-- **单写者**：状态写入前对 `checkin.lock` 取 `flock`，已有写者时记 `ProbePending`（6）退出，不与旧版并发写同一文件；
+- **单写者**：状态写入前对 `checkin.lock` 取 `flock`，已有写者时记 `ProbePending`（6）退出，不并发写同一文件；
 - **白名单日志**：日志只输出阶段、非敏感状态与耗时，不打印账号、密码、token、坐标或原始业务 body。
 
 验收分级（静态验收与实际系统操作分开）：静态验收（`ruff`、`pytest`、`systemd-analyze verify`、离线合成数据回放）不需要访问学校接口，可在本地完成；对真实系统的操作——`systemctl start swu-checkin-v4.service` 会经 `addKqInfo.do` **真实提交一次签到**——须先取得校方允许并由本人确认，未确认前只做只读检查（`systemctl status`、`journalctl`、`list-timers`）。
@@ -259,13 +262,13 @@ sudo swu-checkin-set-credentials --sync-notify
 | `/var/lib/swu-checkin/` | `swu-checkin:swu-checkin` `0700` | `status.json`（`0640`）、`checkin.lock`、`notified-*` |
 | `/etc/systemd/system/swu-checkin-v4.{service,timer}` | `root:root` `0644` | unit 文件 |
 
-依赖锁定（venv freeze，2026-12-30 实测）：`playwright==1.66.1`、`opencv-python-headless==5.1.0.95`、`numpy==2.5.5`、`ddddocr==1.6.1`、`onnxruntime==1.32.0`。复现时以 `requirements-v4.txt` 锁定版本安装，避免 pip 浮动到不兼容版本：
+依赖锁定（venv freeze，2026-12-30 实测）：`playwright==1.66.1`、`opencv-python-headless==5.1.0.95`、`numpy==2.5.5`、`ddddocr==1.6.1`、`onnxruntime==1.32.0`。复现时以 [`deploy/ruishu/requirements-v4.txt`](deploy/ruishu/requirements-v4.txt) 锁定版本安装，避免 pip 浮动到不兼容版本：
 
 ```bash
 # 1. 准备 venv（python >= 3.13），依赖版本按 venv freeze 锁定
 sudo install -d -m 0755 /opt/swu-checkin-v4
 python3.13 -m venv /opt/swu-checkin-v4/venv
-/opt/swu-checkin-v4/venv/bin/pip install -r requirements-v4.txt
+/opt/swu-checkin-v4/venv/bin/pip install -r deploy/ruishu/requirements-v4.txt
 
 # 2. 放置适配器与浏览器
 sudo install -m 0755 deploy/ruishu/ruishu.py /opt/swu-checkin-rust-v4/ruishu.py
@@ -283,7 +286,9 @@ sudo systemctl start swu-checkin-v4.service
 sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
 ```
 
-v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；切换到 v4 后停用旧 `swu-checkin.timer` 即可，回滚时反向操作（恢复 `/etc/swu-checkin/*.bak-*` unit 并重新 enable 旧 timer）。`TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮拖拽的最坏耗时；适配器另有 `SWUDK_TAC_BUDGET`（默认 240 秒）总预算，`do_tac` 耗尽即记 `3` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
+上面四步可以一条命令做完：`sudo bash deploy/ruishu/install-v4-server.sh [tag] [variant]`（默认 `v4.0.0 with-ocr`，用 `SWU_PY` 指定 ≥ 3.13 的解释器）。脚本按「Rust 发行包（内外两层 SHA-256 都验）→ venv + 适配器 + Chromium → unit」三段执行，换版本只换 symlink，旧目录留在 `/opt/swu-checkin-releases/<tag>`；**只安装不 enable timer**——`enable` 之后的第一次触发就是一次真实提交。
+
+v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；启用 v4 后把不用的那条线的 timer 停用即可（同一账号只保留一套调度），回滚时反向操作。`TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮拖拽的最坏耗时；适配器另有 `SWUDK_TAC_BUDGET`（默认 240 秒）总预算，`do_tac` 耗尽即记 `3` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 
 ---
 
