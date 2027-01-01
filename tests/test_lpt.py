@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import sqlite3
+from datetime import date
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -149,6 +150,20 @@ def test_doctor_still_passes_after_login(env: tuple[list[str], Path], capsys: py
     assert payload["problems"] == []
     if os.name == "posix":  # Windows 的 chmod 只映射只读位，权限值本身不可比
         assert payload["checks"]["token_mode"] == "0600"
+
+
+def test_gen_defaults_to_today(env: tuple[list[str], Path]) -> None:
+    """`gen` 不写 `--date` 就是今天：这是手动流程里最大的敲命令摩擦点。"""
+    module = _lpt()
+    assert module.run([*env[0], "gen"]) == 0
+    assert _row(env[1])["run_date"] == date.today().isoformat()
+
+
+def test_gen_rejects_loose_date_formats(env: tuple[list[str], Path], capsys: pytest.CaptureFixture[str]) -> None:
+    """`2027-1-1` 必须报错：账本按字符串存日期，松写法会多出一份互不相认的记录。"""
+    module = _lpt()
+    assert module.run([*env[0], "gen", "--date", "2027-1-1"]) == module.EXIT_CODES[module.DATA_ERROR]
+    assert "YYYY-MM-DD" in capsys.readouterr().err
 
 
 def test_doctor_flags_a_missing_trace_directory(

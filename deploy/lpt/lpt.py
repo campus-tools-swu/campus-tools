@@ -26,7 +26,7 @@ import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -310,6 +310,12 @@ def cmd_login(args: argparse.Namespace, transport: Transport) -> Result:
 
 
 def cmd_gen(args: argparse.Namespace) -> Result:
+    try:
+        parsed = date.fromisoformat(args.date)
+    except ValueError as exc:
+        raise Result(DATA_ERROR, message=f"日期格式必须是 YYYY-MM-DD（收到 {args.date!r}）") from exc
+    if parsed.isoformat() != args.date:  # 挡住 2027-1-1 这种 ISO 解析得过、账本却会多出一份的写法
+        raise Result(DATA_ERROR, message=f"日期格式必须是 YYYY-MM-DD（收到 {args.date!r}）")
     traces = trace_dir(args.trace_dir)
     directory = state_dir(args.state_dir)
     trace = read_trace(traces, args.trace)
@@ -447,7 +453,7 @@ def build_parser() -> argparse.ArgumentParser:
     login = sub.add_parser("login", help="写入/刷新微信登录态（过期时人工扫码）")
     login.add_argument("--token", help="登录令牌；缺省时读 " + TOKEN_ENV)
     gen = sub.add_parser("gen", help="按轨迹生成一条待上传记录")
-    gen.add_argument("--date", required=True, help="记录日期 YYYY-MM-DD")
+    gen.add_argument("--date", default=date.today().isoformat(), help="记录日期 YYYY-MM-DD（默认今天）")
     gen.add_argument("--trace", default="first", help=f"轨迹名：{', '.join(TRACES)}")
     gen.add_argument("--duration-s", type=int, default=1800, help="时长（秒），默认 1800")
     gen.add_argument("--distance-m", type=int, help="距离（米）；缺省取轨迹里程")

@@ -9,10 +9,12 @@
 ```bash
 python3 deploy/lpt/lpt.py doctor                      # 离线自检：配置、轨迹、本地权限
 python3 deploy/lpt/lpt.py login --token <微信登录态>   # 过期时人工扫码后写入
-python3 deploy/lpt/lpt.py gen --date 2027-01-01       # 按真实轨迹生成一条待上传记录
+python3 deploy/lpt/lpt.py gen                          # 按真实轨迹生成今天的待上传记录（--date 可指定）
 python3 deploy/lpt/lpt.py push                        # 上传并立即回查学校侧
 python3 deploy/lpt/lpt.py verify                      # 只回查，不上传
 ```
+
+`gen` 不写 `--date` 就是今天；日期写法必须是 `YYYY-MM-DD`，`2027-1-1` 会被直接拒绝（账本按字符串存日期，松写法会多出一份互不相认的记录）。
 
 全局参数放在子命令**前面**：`--json` 输出 JSON 信封、`--state-dir` 换账本目录、`--trace-dir` 换轨迹目录。
 
