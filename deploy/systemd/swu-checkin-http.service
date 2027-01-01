@@ -1,0 +1,34 @@
+[Unit]
+Description=SWU dormitory check-in via the pure-HTTP xgdt line (no browser)
+Documentation=https://github.com/matchallcode/swu-checkin
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/swu-checkin/credentials.env
+
+[Service]
+Type=oneshot
+User=swu-checkin
+Group=swu-checkin
+WorkingDirectory=/opt/swu-checkin-xgdt
+EnvironmentFile=/etc/swu-checkin/credentials.env
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=SWUDK_STATUS_FILE=/var/lib/swu-checkin/status.json
+Environment=SWUDK_LOCK_FILE=/var/lib/swu-checkin/checkin.lock
+Environment=SWUDK_XGDT_STATE_DIR=/var/lib/swu-checkin
+ExecStart=/opt/swu-checkin-v4/venv/bin/python /opt/swu-checkin-xgdt/checkin_http.py
+StateDirectory=swu-checkin
+StateDirectoryMode=0770
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/swu-checkin
+RestrictAddressFamilies=AF_INET AF_INET6
+# 纯 HTTP 通路一轮实测约 5 秒；留 180 秒给登录重试（图形码最多 3 次）与网络抖动。
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target
