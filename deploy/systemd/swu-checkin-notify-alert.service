@@ -7,6 +7,14 @@
 # 第一次失败（例如 21:10）就会把守卫写掉，随后 21:51 成功时 23:35 汇总会被跳过——
 # 2027-01-01 正是这种夜晚（21:10/21:29/21:45 挂、21:51 成），那样只会收到一条 ❌。
 # 分目录后：告警每天最多一条，汇总照常发。别把它们改回同一个目录。
+#
+# 为什么写 /var/lib/private/swu-checkin-alert 而不是 /var/lib/swu-checkin-alert：
+# 本 unit 用 DynamicUser=yes，systemd 把 StateDirectory 实体放在 /var/lib/private/<名>
+# 并在挂载命名空间里做一个符号链接；而 notify CLI 的私有目录校验（state.rs 的
+# PrivateDirectory::open）只对 **/var/lib/swu-checkin-notify 这一个路径**容忍该符号链接
+# （O_NOFOLLOW 打开），换成别的目录名就会以 `notify stage=guard reason=state_error`
+# 失败——2027-01-02 实测。所以这里直接写实体路径：不改 Rust、不用新建静态用户。
+# StateDirectory= 仍写裸名，由 systemd 负责创建并 chown 给本 unit 的动态用户。
 [Unit]
 Description=Alert immediately when both SWU check-in lines failed
 Documentation=https://github.com/campus-tools-swu/campus-tools
@@ -23,7 +31,7 @@ EnvironmentFile=/etc/swu-checkin/notify.env
 Environment=TZ=Asia/Shanghai
 Environment=SWUDK_STATE_DIR=/var/lib/swu-checkin
 Environment=SWUDK_NOTIFY_CHANNEL=telegram
-Environment=SWUDK_NOTIFY_STATE_DIR=/var/lib/swu-checkin-alert
+Environment=SWUDK_NOTIFY_STATE_DIR=/var/lib/private/swu-checkin-alert
 ExecStart=/opt/swu-checkin-rust/bin/swu-checkin-notify
 StateDirectory=swu-checkin-alert
 StateDirectoryMode=0700

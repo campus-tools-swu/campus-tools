@@ -190,7 +190,7 @@ sudo swu-checkin-set-credentials --sync-notify
 | `SWUDK_NOTIFY_TARGET` | Telegram 原生会话 ID（纯数字或 `@频道`）或收件邮箱 |
 | `SWUDK_TELEGRAM_BOT_TOKEN` | Telegram 必填。直连 Bot API 需要 `<bot_id>:<secret>`，仅写于 root 私有配置 |
 | `SWUDK_STATE_DIR` | 读取签到状态，默认 `/var/lib/swu-checkin` |
-| `SWUDK_NOTIFY_STATE_DIR` | 专属投递记录目录，默认 `/var/lib/swu-checkin-notify`；`swu-checkin-notify-alert.service` 改用 `/var/lib/swu-checkin-alert`，让「每日一次」的守卫各自独立 |
+| `SWUDK_NOTIFY_STATE_DIR` | 专属投递记录目录，默认 `/var/lib/swu-checkin-notify`；`swu-checkin-notify-alert.service` 改用 `/var/lib/private/swu-checkin-alert`（`DynamicUser=` 下 `StateDirectory` 的实体路径），让「每日一次」的守卫各自独立 |
 | `SWUDK_NOTIFY_DRY_RUN` | 设为 `1` 时仅校验配置与读权限，不联网、不落盘标记 |
 | `SWUDK_NOTIFY_SEND_TIMEOUT` | 发送子进程总超时，默认 120 秒（允许 `30–180` 秒） |
 

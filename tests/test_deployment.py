@@ -207,6 +207,12 @@ def test_both_lines_failing_alerts_immediately_without_eating_the_daily_summary(
     assert alert_dir and summary_dir, "两条通知 unit 都要显式写出投递记录目录"
     assert alert_dir.group(1) != summary_dir.group(1), "守卫目录相同 → 报警会吃掉当天的每日汇总"
     assert "StateDirectory=swu-checkin-alert" in alert
+    # DynamicUser= 下 StateDirectory 的实体在 /var/lib/private/<名>；CLI 的私有目录校验只
+    # 认 /var/lib/swu-checkin-notify 那一个符号链接，所以必须写实体路径（2027-01-02 实测）。
+    assert "Environment=SWUDK_NOTIFY_STATE_DIR=/var/lib/private/swu-checkin-alert" in alert, (
+        "写 /var/lib/swu-checkin-alert 会撞上 notify stage=guard reason=state_error"
+    )
+    assert "state_error" in alert, "unit 里要留下这条硬编码的由来，否则有人会改回裸名"
 
     # 报警读的是同一份状态文件，且权限模型与汇总一致（组读 status.json）
     assert "Environment=SWUDK_STATE_DIR=/var/lib/swu-checkin" in alert
@@ -223,5 +229,6 @@ def test_both_lines_failing_alerts_immediately_without_eating_the_daily_summary(
 
     doc = _read("docs/http-mainline.md")
     assert "OnFailure=swu-checkin-notify-alert.service" in doc, "报警链要写在兜底文档里"
-    assert "/var/lib/swu-checkin-alert" in doc, "独立守卫目录是这套设计的关键，必须解释"
+    assert "/var/lib/private/swu-checkin-alert" in doc, "独立守卫目录是这套设计的关键，必须解释"
+    assert "state_error" in doc, "路径写法这个坑要写在文档里"
     assert "swu-checkin-notify-alert.service /etc/systemd/system/" in _read("DEPLOYMENT.md")
