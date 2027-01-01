@@ -108,6 +108,26 @@ def test_living_markdown_has_no_broken_relative_links() -> None:
     assert broken == [], f"相对链接断链：{broken}"
 
 
+def test_per_directory_licenses_are_declared() -> None:
+    """单仓并存多种许可：文档必须逐目录交代，且许可文本要随目录存在。"""
+    doc = (REPO / "docs" / "repository-layout.md").read_text(encoding="utf-8")
+    assert "AGPL-3.0" in doc and "不代表整个仓库" in doc
+
+    cli_license = (REPO / "rust" / "cli" / "LICENSE").read_text(encoding="utf-8", errors="ignore")
+    assert "AFFERO" in cli_license[:4000].upper()
+    helper_license = (REPO / "py" / "runhelper" / "LICENSE").read_text(encoding="utf-8", errors="ignore")
+    assert "MIT License" in helper_license[:200]
+    # happyrun 没有独立 LICENSE，必须由文档显式说明它随根许可
+    assert not (REPO / "py" / "happyrun" / "LICENSE").exists()
+    assert "无独立 LICENSE" in doc
+
+
+def test_org_inventory_is_documented() -> None:
+    doc = (REPO / "docs" / "repository-layout.md").read_text(encoding="utf-8")
+    for repo in ("swu-notice", "swu-busmini", "swu-computerscience"):
+        assert f"campus-tools-swu/{repo}" in doc, f"组织清单缺少 {repo}"
+
+
 @pytest.mark.parametrize("name", ["checkin-status-v1.json", "run-record-status-v1.json"])
 def test_contract_files_exist_and_layout_doc_flags_ci_gap(name: str) -> None:
     doc = (REPO / "docs" / "repository-layout.md").read_text(encoding="utf-8")
