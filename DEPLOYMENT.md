@@ -19,7 +19,7 @@ swu-checkin.service (专用 swu-checkin 用户)
         ↓ /opt/swu-checkin-rust/bin/swu-checkin run
 /var/lib/swu-checkin/status.json + checkin.lock + auth-token-cache + coordinate-history.json
 
-可选：swu-checkin-notify.timer (21:50) → Telegram（Bot API 或 OpenClaw）/ 邮件汇总
+可选：swu-checkin-notify.timer (23:35) → Telegram（Bot API 或 OpenClaw）/ 邮件汇总
 ```
 
 安全边界：
@@ -233,13 +233,15 @@ sudo swu-checkin-set-credentials --sync-notify
 
 ### v4 瑞数 WAF 适配（统一主线）
 
-学校门户升级为瑞数 WAF 后，纯 `requests` 客户端可能被拦截；v4 适配器改用本机 Chromium 在无头模式完成 CAS 登录（含 TAC 滑块）并进入 EMAP 应用页，业务请求经页面自身 jQuery 发出（自动带瑞数签名）。v4 即统一主线：`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式签到入口，状态仍写同一 `/var/lib/swu-checkin/status.json`（`0640`），通知器无需改动。
+学校门户升级为瑞数 WAF 后，纯 `requests` 客户端可能被拦截；v4 适配器改用本机 Chromium 在无头模式完成 CAS 登录（含 TAC 滑块）并进入学工（`ehallxgdt`）应用页，业务请求在页面上下文内以 **POST `data=<json>`** 提交到 `MobileJrqdController`（自动带瑞数签名）。v4 即统一主线：`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式签到入口，状态仍写同一 `/var/lib/swu-checkin/status.json`（`0640`），通知器无需改动。
+
+自 2026-12-31 起，适配器只有在响应是 JSON 且 `code == "0"`、并复查 `QD_INFO.HAS_QD == "1"` 之后才记「签到成功」，`今日已打卡` 记 `2`、`不在打卡时段` 记 `0`（两者退出码均为 0）。定时为 `21:10 / 21:29 / 21:45 / 22:30 / 23:00`（Asia/Shanghai，学校窗口 21:00–23:30），当天已记成功终态后后续时点自动跳过；通知移到 `23:35` 汇总当日结论。接口契约与滑块实测见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 
 验收与安全契约（v4 适配器内置）：
 
 - **可信来源**：凭据交付前校验页面为 `https://` 且 host 属于 `SWUDK_TRUSTED_HOSTS`（默认 `ywtb.swu.edu.cn`、`ehallxgdt.swu.edu.cn`），非可信来源直接中止；
 - **沙箱**：Chromium 保留默认沙箱（不再 `--no-sandbox`），环境不支持沙箱时停止并报告；
-- **请假保护**：提交前读取请假记录，未知（malformed）→ `DATA_ERROR` 拒写，已同意请假 → `OnLeave`（5）不提交；
+- **请假保护**：提交前读取请假记录，未知（malformed）→ `DATA_ERROR` 拒写，已同意请假 → `OnLeave`（5）不提交；该接口在学工域下 404，此时降级为「未知即跳过」并写日志，不阻断签到；
 - **单写者**：状态写入前对 `checkin.lock` 取 `flock`，已有写者时记 `ProbePending`（6）退出，不与旧版并发写同一文件；
 - **白名单日志**：日志只输出阶段、非敏感状态与耗时，不打印账号、密码、token、坐标或原始业务 body。
 

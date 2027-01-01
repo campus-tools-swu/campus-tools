@@ -25,9 +25,10 @@ ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=/var/lib/swu-checkin
 RestrictAddressFamilies=AF_INET AF_INET6
-# do_tac worst case: 12 attempts x (slider reload + up to 21 drag steps) plus
-# portal/app page loads can exceed 300 s; give the oneshot headroom so a slow
-# TAC solve is not killed before it records its status.
+# do_tac worst case: SWUDK_TAC_MAX_ATTEMPTS (15) captcha reloads, one measured
+# drag per picture, capped by SWUDK_TAC_BUDGET (240 s), plus the portal and app
+# page loads; give the oneshot headroom so a slow TAC solve is not killed before
+# it records its status.
 TimeoutStartSec=600
 
 [Install]
