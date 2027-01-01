@@ -109,5 +109,5 @@ unit 要点：专用 `swu-checkin` 用户、`ProtectSystem=strict`、`ProtectHom
 
 - TAC 滑块识别基于图像特征，成功率受背景与光照影响；`SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图未通过会记 `4`（滑块校验失败），由后续时点重试。
 - 瑞数签名机制或页面 DOM 变化时，需同步更新 `ruishu.py`；业务接口路径以本节「接口契约」为准，学校改版后先只读探测 `getKqInfo` 再改提交。
-- 本方案依赖本地 Chromium，资源占用高于纯 Rust CLI；单机运行即可，不需要并发多开。
-- 更彻底的方案是登录阶段直接走 HTTP（`idm` 图形码 + `strEnc` 拿 ticket，浏览器只用于业务 XHR），滑块可以完全消失；尚未落地，作为后续项跟进。
+- 本方案依赖本地 Chromium，资源占用高于纯 Rust CLI（一轮约 50 秒、峰值 337 MB）；单机运行即可，不需要并发多开。
+- 更彻底的方案已经落地为[纯 HTTP 主线](http-mainline.md)：登录直接走 `idm` 图形码 + `strEnc`，瑞数 412 由纯算求解，浏览器与滑块都不再参与（一轮 3.8 秒、峰值 78 MB）。本页的浏览器通路由此退为**兜底**——两条通路共用状态文件、`checkin.lock` 与退出码，timer 二选一启用。
