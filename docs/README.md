@@ -15,6 +15,7 @@
 - [Windows 旧脚本指南（已归档）](windows.md)：`v2.4.1` 历史 Python 部署脚本说明（已在 `main` 移除并归档至 `archive/python-v2.4.1`）与向 Rust 桌面版的迁移说明
 - [Linux systemd 部署](../DEPLOYMENT.md)：`v4.0.0` Rust 原生二进制部署、专用用户、timer、Telegram/邮件通知、升级与回滚
 - [瑞数 WAF 与 TAC 滑块适配（v4）](ruishu-waf.md)：Playwright + OpenCV 绕过瑞数 WAF 的 CAS 登录与 EMAP 业务请求、TAC 总时长预算（`SWUDK_TAC_BUDGET`）、`finish()` 状态写入语义、v4 unit 部署与状态通知
+- [纯 HTTP 主线（学工平台）](http-mainline.md)：`idm` 图形码 + 瑞数 412 纯算，不启动浏览器也不触发滑块；与 v4 共用状态文件、`checkin.lock` 与退出码
 - [GitHub Actions](../GITHUB_ACTIONS.md)：自动拉取 `v4.0.0` Rust CLI、Secrets、多账号、邮件和延迟边界
 - [故障排查](troubleshooting.md)：状态 3/4、钉钉扫码 / `import-cookie` / 临时令牌应急、cache、运行锁与安全报告
 

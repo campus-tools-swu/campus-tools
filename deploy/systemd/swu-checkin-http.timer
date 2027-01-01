@@ -1,0 +1,19 @@
+[Unit]
+Description=Run SWU dormitory check-in five times each evening (pure-HTTP xgdt line)
+
+[Timer]
+# 学校窗口为 21:00–23:30；后两档是登录或滑块兜底，越早成功越早停止重试。
+# 与 swu-checkin-v4.timer 二选一启用：两者写同一份 status.json 并共用 checkin.lock，
+# 但同时启用只会让同一晚重复登录，不会重复提交。
+OnCalendar=*-*-* 21:10:00 Asia/Shanghai
+OnCalendar=*-*-* 21:29:00 Asia/Shanghai
+OnCalendar=*-*-* 21:45:00 Asia/Shanghai
+OnCalendar=*-*-* 22:30:00 Asia/Shanghai
+OnCalendar=*-*-* 23:00:00 Asia/Shanghai
+AccuracySec=30s
+RandomizedDelaySec=0
+Persistent=false
+Unit=swu-checkin-http.service
+
+[Install]
+WantedBy=timers.target
