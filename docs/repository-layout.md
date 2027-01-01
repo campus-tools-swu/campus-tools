@@ -35,9 +35,9 @@
 - **Python**：`pyproject.toml` 的 `[tool.ruff] extend-exclude` 排除了三个导入目录，外来代码保持上游原样，不参与本仓库 lint/format；`pytest` 的 `testpaths = ["tests"]` 只跑打卡测试。
 - **导入代码要动就先「移植进主链」**（改成本仓库风格 + 补契约测试），不要在原地顺手格式化。
 
-## CI 覆盖缺口（重要）
+## CI 覆盖
 
-导入时排除了各自的 `.github/`，所以 **`rust/cli`、`py/happyrun`、`py/runhelper` 的测试目前都不在本仓库 CI 内**；本仓 CI 只对打卡主链与 `contracts/` 负责。细节与后续加 job 的做法见 [开发与发布 · 第 10 节](development.md#10-单仓库导入项目的-ci-覆盖缺口)。
+导入时排除了各自的 `.github/`，因此 `ci.yml` 用一个 `imported-quality` job 接管这三个目录：按 PR 实际改到的目录**选择性运行**（`push` 全跑），结果并入必需的 `quality` 汇总。主链门禁本身仍然不跑它们的测试（happyrun 一次 6 分 47 秒），命令与实测数字见 [开发与发布 · 第 10 节](development.md#10-单仓库导入项目的-ci-覆盖)。
 
 ## 「一个 Chrome 套件」的目标形态
 

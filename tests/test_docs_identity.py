@@ -144,4 +144,4 @@ def test_org_inventory_is_documented() -> None:
 def test_contract_files_exist_and_layout_doc_flags_ci_gap(name: str) -> None:
     doc = (REPO / "docs" / "repository-layout.md").read_text(encoding="utf-8")
     assert (REPO / "contracts" / name).is_file()
-    assert "CI 覆盖缺口" in doc, "仓库布局必须写明导入项目的 CI 覆盖缺口"
+    assert "## CI 覆盖" in doc, "仓库布局必须写明导入项目的 CI 覆盖方式"

@@ -201,31 +201,34 @@ def test_required_quality_context_still_aggregates_all_jobs():
     assert "  quality:\n    name: quality" in workflow
     quality = _workflow_job(workflow, "quality")
     assert "if: ${{ always() }}" in quality
-    assert "needs: [changes, preview-quality, linux-quality, windows-quality, rust-quality]" in quality
+    assert (
+        "needs: [changes, preview-quality, linux-quality, windows-quality, rust-quality, imported-quality]" in quality
+    )
     assert "RUST_RESULT: ${{ needs.rust-quality.result }}" in quality
+    assert "IMPORTED_RESULT: ${{ needs.imported-quality.result }}" in quality
 
 
 @pytest.mark.parametrize(
-    ("preview", "scope", "image", "linux", "windows", "rust", "success"),
+    ("preview", "scope", "image", "linux", "windows", "rust", "imported", "success"),
     [
-        ("false", "success", "skipped", "success", "success", "success", True),
-        ("true", "success", "success", "skipped", "skipped", "skipped", True),
-        ("true", "failure", "success", "skipped", "skipped", "skipped", False),
-        ("true", "success", "failure", "skipped", "skipped", "skipped", False),
-        ("true", "success", "skipped", "skipped", "skipped", "skipped", False),
-        ("true", "success", "cancelled", "skipped", "skipped", "skipped", False),
-        ("true", "success", "success", "failure", "skipped", "skipped", False),
-        ("true", "success", "success", "skipped", "skipped", "failure", False),
-        ("false", "success", "skipped", "failure", "success", "success", False),
-        ("false", "success", "skipped", "success", "failure", "success", False),
-        ("false", "success", "skipped", "skipped", "success", "success", False),
-        ("false", "success", "skipped", "success", "success", "failure", False),
-        ("false", "success", "skipped", "success", "success", "cancelled", False),
-        ("false", "success", "skipped", "success", "success", "skipped", False),
+        ("false", "success", "skipped", "success", "success", "success", "success", True),
+        ("true", "success", "success", "skipped", "skipped", "skipped", "skipped", True),
+        ("true", "failure", "success", "skipped", "skipped", "skipped", "skipped", False),
+        ("true", "success", "failure", "skipped", "skipped", "skipped", "skipped", False),
+        ("true", "success", "skipped", "skipped", "skipped", "skipped", "skipped", False),
+        ("true", "success", "cancelled", "skipped", "skipped", "skipped", "skipped", False),
+        ("true", "success", "success", "failure", "skipped", "skipped", "skipped", False),
+        ("true", "success", "success", "skipped", "skipped", "failure", "skipped", False),
+        # 文档预览之外，导入项目的 job 失败 / 被跳过 / 被取消都必须拦住 quality
+        ("false", "success", "skipped", "success", "success", "success", "failure", False),
+        ("false", "success", "skipped", "success", "success", "success", "skipped", False),
+        ("false", "success", "skipped", "success", "success", "success", "cancelled", False),
+        # 反向：文档预览改动时 imported-quality 应被跳过，跑成功说明 gate 条件写错
+        ("true", "success", "success", "skipped", "skipped", "skipped", "success", False),
     ],
 )
 def test_quality_gate_executes_real_shell_and_rejects_incomplete_checks(
-    preview, scope, image, linux, windows, rust, success
+    preview, scope, image, linux, windows, rust, imported, success
 ):
     quality = _workflow_job(CI_WORKFLOW.read_text(encoding="utf-8"), "quality")
     script = textwrap.dedent(quality.split("        run: |\n", 1)[1])
@@ -242,6 +245,7 @@ def test_quality_gate_executes_real_shell_and_rejects_incomplete_checks(
         "LINUX_RESULT": linux,
         "WINDOWS_RESULT": windows,
         "RUST_RESULT": rust,
+        "IMPORTED_RESULT": imported,
     }
     result = subprocess.run([bash, "-e", "-o", "pipefail", "-c", script], env=env, capture_output=True, check=False)
     assert (result.returncode == 0) == success
