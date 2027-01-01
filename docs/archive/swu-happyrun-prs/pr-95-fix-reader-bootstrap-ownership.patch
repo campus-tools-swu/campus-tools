@@ -1,0 +1,707 @@
+diff --git a/deploy/smoke_container.py b/deploy/smoke_container.py
+index f8a87ff..b21c93a 100644
+--- a/deploy/smoke_container.py
++++ b/deploy/smoke_container.py
+@@ -30,6 +30,31 @@
+ require = _fixture.require
+ 
+ 
++def _status_route(path):
++    # Return only static labels: never interpolate identifiers or query values.
++    parts = path.split("?", 1)[0].split("/")
++    if len(parts) == 1 and parts[0] in {
++        "health",
++        "ready",
++        "jobs",
++        "devices",
++        "schedules",
++    }:
++        return parts[0]
++    if parts == ["leases", "claim"]:
++        return "lease_claim"
++    if len(parts) == 2 and parts[0] == "jobs":
++        return "job"
++    if len(parts) == 3 and parts[0] == "jobs":
++        return {
++            "renew": "job_renew",
++            "events": "job_events",
++            "cancel": "job_cancel",
++            "stop-ack": "job_stop_ack",
++        }.get(parts[2], "unknown")
++    return "unknown"
++
++
+ class Api:
+     def __init__(self, base, admin, agent, other):
+         require(base == BASE, "Container probe requires fixed private loopback")
+@@ -41,7 +66,12 @@ def call(self, method, path, body=None, *, role="admin", expected=200, key=None)
+         if key:
+             headers["Idempotency-Key"] = key
+         response = self.http.request(method, path, json=body, headers=headers)
+-        require(response.status_code == expected, "Unexpected API status at " + path.split("/")[0])
++        if response.status_code != expected:
++            safe_method = method if method in {"GET", "POST"} else "unknown"
++            raise SmokeFailure(
++                f"Unexpected API status method={safe_method} route={_status_route(path)} "
++                f"expected={expected:d} actual={response.status_code:d}"
++            )
+         require(
+             all(t not in response.text for t in self.tokens.values()), "Response leaked credential"
+         )
+diff --git a/docs/mumu-command-preparation.md b/docs/mumu-command-preparation.md
+index df1e51e..a675654 100644
+--- a/docs/mumu-command-preparation.md
++++ b/docs/mumu-command-preparation.md
+@@ -79,6 +79,17 @@ A process-local nonblocking lock allows only one capture at a time; concurrent
+ calls fail with `command_capture_busy`. After unconfirmed cleanup, no new child
+ may start until the old direct child has exited AND every reader has finished.
+ The pending object retains the original safe reason; there is no override/reset.
++Reader ownership is registered before attempting thread startup. A missing thread
++identity or false `is_alive()` during bootstrap is not proof that no reader exists.
++Cleanup and subsequent capture admission require each reader's own completion
++signal and thread termination, within the same cleanup budget. An interrupted or
++failed startup whose outcome cannot be confirmed stays pending, even if the OS
++thread was never launched. This may block all further captures in that host process
++until an operator restarts it; there is no automatic restart, retry or guard reset.
++A host restart does not confirm device stop, clear device uncertainty or authorize
++a second run. KeyboardInterrupt/SystemExit still propagate after bounded cleanup;
++a RuntimeError startup failure with unresolved ownership reports
++`command_cleanup_unconfirmed` with `primary_code=command_reader_failed`.
+ Thus repeated diagnostics cannot accumulate child processes or reader threads.
+ Readers own their pipe close operation and may remain as daemon threads until EOF;
+ this avoids blocking the caller on a pipe lock held by an inherited-pipe reader.
+diff --git a/src/swu_happyrun/drivers/command.py b/src/swu_happyrun/drivers/command.py
+index a7927a7..f0fcaa2 100644
+--- a/src/swu_happyrun/drivers/command.py
++++ b/src/swu_happyrun/drivers/command.py
+@@ -26,7 +26,9 @@ def __init__(self, code: str, *, primary_code: str | None = None):
+         super().__init__(code)
+ 
+ 
+-def _read_pipe(pipe, target: bytearray, failed: threading.Event, reasons: list[str]) -> None:
++def _read_pipe(
++    pipe, target: bytearray, failed: threading.Event, reasons: list[str], done: threading.Event
++) -> None:
+     try:
+         while True:
+             block = pipe.read1(8192)
+@@ -47,6 +49,7 @@ def _read_pipe(pipe, target: bytearray, failed: threading.Event, reasons: list[s
+         except Exception:
+             reasons.append("command_reader_failed")
+             failed.set()
++        done.set()
+ 
+ 
+ def run_readonly(path: Path, *args: str, timeout: float = 5) -> str:
+@@ -76,7 +79,9 @@ def _run_bounded_bytes(
+         if _PENDING_CAPTURE is not None:
+             process, threads, primary = _PENDING_CAPTURE
+             try:
+-                finished = process.poll() is not None and all(not t.is_alive() for t in threads)
++                finished = process.poll() is not None and all(
++                    done.is_set() and not thread.is_alive() for thread, _pipe, done in threads
++                )
+             except OSError:
+                 finished = False
+             if not finished:
+@@ -111,7 +116,6 @@ def _capture(
+     data = {"stdout": bytearray(), "stderr": bytearray()}
+     failed, reasons = threading.Event(), []
+     threads = []
+-    owned_pipes = []
+     process = None
+     reason = "ok"
+     cleanup_confirmed = True
+@@ -135,20 +139,22 @@ def _capture(
+             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+         )
+         for name in data:
++            pipe, done = getattr(process, name), threading.Event()
+             thread = threading.Thread(
+                 target=_read_pipe,
+-                args=(getattr(process, name), data[name], failed, reasons),
++                args=(pipe, data[name], failed, reasons, done),
+                 daemon=True,
+                 name="happyrun-readonly-capture",
+             )
++            # Publish ownership before attempting start: an OS thread can exist
++            # before ident/is_alive become observable. Only its own completion
++            # signal proves that it cannot later begin reading this pipe.
++            threads.append((thread, pipe, done))
+             try:
+                 thread.start()
+-            finally:
+-                # start() can be interrupted after the OS thread has started.
+-                # Retain that reader before cleanup; never close its pipe here.
+-                if thread.ident is not None:
+-                    threads.append(thread)
+-                    owned_pipes.append(getattr(process, name))
++            except BaseException:
++                reason = "command_reader_failed"
++                raise
+         while True:
+             if cancel_event is not None and cancel_event.is_set():
+                 reason = "command_cancelled"
+@@ -161,7 +167,9 @@ def _capture(
+             if remaining <= 0:
+                 reason = "command_timeout"
+                 break
+-            if process.poll() is not None and all(not t.is_alive() for t in threads):
++            if process.poll() is not None and all(
++                done.is_set() and not thread.is_alive() for thread, _pipe, done in threads
++            ):
+                 break
+             failed.wait(min(0.01, remaining))
+     except ProbeError:
+@@ -183,12 +191,15 @@ def _capture(
+                 process.wait(timeout=max(0, cleanup_deadline - time.monotonic()))
+             except (OSError, subprocess.TimeoutExpired):
+                 cleanup_confirmed = False
+-            for thread in threads:
+-                thread.join(timeout=max(0, cleanup_deadline - time.monotonic()))
+-            if any(t.is_alive() for t in threads):
+-                cleanup_confirmed = False
++            for thread, _pipe, done in threads:
++                # join() rejects a thread still bootstrapping. Wait for reader
++                # completion first, spending only the original cleanup budget.
++                if done.wait(timeout=max(0, cleanup_deadline - time.monotonic())):
++                    thread.join(timeout=max(0, cleanup_deadline - time.monotonic()))
++                if not done.is_set() or thread.is_alive():
++                    cleanup_confirmed = False
+             for pipe in (process.stdout, process.stderr):
+-                if pipe not in owned_pipes:
++                if not any(pipe is owned for _thread, owned, _done in threads):
+                     try:
+                         pipe.close()
+                     except OSError:
+diff --git a/tests/agent/test_mumu_native_684.py b/tests/agent/test_mumu_native_684.py
+index a76ff05..9725a70 100644
+--- a/tests/agent/test_mumu_native_684.py
++++ b/tests/agent/test_mumu_native_684.py
+@@ -1,5 +1,6 @@
+ """Isolated actual Python children; none of these tests invoke MuMu or ADB."""
+ 
++import os
+ import subprocess
+ import sys
+ import time
+@@ -344,9 +345,25 @@ def test_actual_sdk_timeout_starts_no_write(processes):
+     assert [c[0] for c in calls] == ["adb"]
+ 
+ 
+-def test_reader_start_failure_closes_child_and_next_capture_works(processes, monkeypatch):
++def test_reader_start_failure_retains_ownership_and_blocks_next_capture(monkeypatch, request):
++    # A failed start may remain unresolved forever. Keep this process-local latch
++    # in a disposable interpreter, rather than resetting production ownership.
++    if os.environ.get("HAPPYRUN_TEST_UNRESOLVED_START") != "1":
++        result = subprocess.run(
++            [sys.executable, "-m", "pytest", "-q", f"{__file__}::{request.node.name}"],
++            env={**os.environ, "HAPPYRUN_TEST_UNRESOLVED_START": "1"},
++            capture_output=True,
++            text=True,
++            timeout=15,
++        )
++        assert result.returncode == 0, result.stdout + result.stderr
++        return
++
+     import threading
+ 
++    from swu_happyrun.drivers import command
++
++    processes = request.getfixturevalue("processes")
+     original = threading.Thread.start
+ 
+     def start(thread):
+@@ -356,10 +373,16 @@ def start(thread):
+ 
+     with monkeypatch.context() as patch:
+         patch.setattr(threading.Thread, "start", start)
+-        with pytest.raises(DriverError, match="write_capture_failed"):
++        with pytest.raises(DriverError, match="write_cleanup_unconfirmed"):
+             native().write_location(POINT, deadline=time.monotonic() + 3)
+-    with pytest.raises(DriverError, match="write_ack_unconfirmed"):
+-        native().write_location(POINT, deadline=time.monotonic() + 3)
++    assert command._PENDING_CAPTURE[0].poll() is not None
++    assert command._PENDING_CAPTURE[2] == "command_reader_failed"
++    assert not command._CAPTURE_LOCK.locked()
++    assert [call[0] for call in processes[0]] == ["adb", "manager"]
++    for _ in range(3):
++        with pytest.raises(DriverError, match="write_cleanup_unconfirmed"):
++            native().write_location(POINT, deadline=time.monotonic() + 3)
++    assert len(processes[0]) == 2
+ 
+ 
+ def test_actual_pending_direct_child_alone_blocks_next_capture(processes, monkeypatch):
+@@ -393,7 +416,10 @@ def failed_wait(*args, **kw):
+     try:
+         with pytest.raises(DriverError, match="write_cleanup_unconfirmed"):
+             native().write_location(POINT, deadline=time.monotonic() + 1)
+-        assert all(not t.is_alive() for t in command._PENDING_CAPTURE[1])
++        assert all(
++            done.is_set() and not thread.is_alive()
++            for thread, _pipe, done in command._PENDING_CAPTURE[1]
++        )
+         before = len(processes[0])
+         with pytest.raises(DriverError, match="write_cleanup_unconfirmed"):
+             native().write_location(POINT, deadline=time.monotonic() + 3)
+diff --git a/tests/agent/test_mumu_own_probe.py b/tests/agent/test_mumu_own_probe.py
+index 57cc871..9550f9e 100644
+--- a/tests/agent/test_mumu_own_probe.py
++++ b/tests/agent/test_mumu_own_probe.py
+@@ -1,6 +1,10 @@
+ """Synthetic transport and private protocol tests, never device acceptance."""
+ 
+ import json
++import os
++import subprocess
++import sys
++import time
+ from pathlib import Path
+ from types import SimpleNamespace
+ 
+@@ -367,48 +371,66 @@ def kill(self):
+ 
+ 
+ @pytest.mark.parametrize("failed_start", [1, 2])
+-def test_reader_start_failure_cleans_child_and_pipes(bridge, monkeypatch, failed_start):
+-    import io
+-    import subprocess
+-    import threading
+-
+-    probe, _, _ = bridge
+-    monkeypatch.undo()
++def test_reader_start_failure_retains_ownership_and_uncertain_probe(
++    monkeypatch, request, failed_start
++):
++    # Unconfirmed startup is intentionally process-local and may never recover.
++    # Do not reset the production pending guard to let another test continue.
++    if os.environ.get("HAPPYRUN_TEST_PROBE_START_FAILURE") != "1":
++        result = subprocess.run(
++            [sys.executable, "-m", "pytest", "-q", f"{__file__}::{request.node.name}"],
++            env={**os.environ, "HAPPYRUN_TEST_PROBE_START_FAILURE": "1"},
++            capture_output=True,
++            text=True,
++            timeout=15,
++        )
++        assert result.returncode == 0, result.stdout + result.stderr
++        return
+ 
+-    class Process:
+-        stdout = io.BytesIO(b"valid")
+-        stderr = io.BytesIO(b"")
+-        returncode = None
+-        killed = False
++    import threading
+ 
+-        def poll(self):
+-            return self.returncode
++    from swu_happyrun.drivers import command
+ 
+-        def wait(self, **kwargs):
+-            return self.returncode
+-
+-        def kill(self):
+-            self.killed = True
+-            self.returncode = -9
++    probe, _, _ = request.getfixturevalue("bridge")
++    monkeypatch.undo()
++    original_popen, original_start = subprocess.Popen, threading.Thread.start
++    processes, starts = [], []
+ 
+-    process = Process()
+-    original = threading.Thread.start
+-    starts = []
++    def popen(_argv, **kwargs):
++        process = original_popen([sys.executable, "-c", "import time; time.sleep(5)"], **kwargs)
++        processes.append(process)
++        return process
+ 
+     def start(thread):
+-        starts.append(1)
++        starts.append(thread)
+         if len(starts) == failed_start:
+             raise RuntimeError("private details")
+-        original(thread)
++        original_start(thread)
+ 
+-    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: process)
++    monkeypatch.setattr(subprocess, "Popen", popen)
+     monkeypatch.setattr(threading.Thread, "start", start)
+-    with pytest.raises(ProbeError, match="command_reader_failed"):
+-        probe._command(
+-            ("exec-out", "run-as", "org.happyrun.app", "cat", "files/synthetic"), timeout=1
+-        )
+-    assert process.killed
+-    assert process.stdout.closed and process.stderr.closed
++    args = ("exec-out", "run-as", "org.happyrun.app", "cat", "files/synthetic")
++    began = time.monotonic()
++    with pytest.raises(ProbeError, match="command_cleanup_unconfirmed") as caught:
++        probe._command(args, timeout=1)
++    assert caught.value.primary_code == "command_reader_failed"
++    assert "private details" not in str(caught.value)
++    assert time.monotonic() - began < 1.5
++    assert len(processes) == 1 and processes[0].poll() is not None
++    attempted_pipe = getattr(processes[0], ("stdout", "stderr")[failed_start - 1])
++    assert not attempted_pipe.closed
++    assert len(command._PENDING_CAPTURE[1]) == failed_start
++    assert not command._CAPTURE_LOCK.locked()
++    for _ in range(3):
++        with pytest.raises(ProbeError, match="command_cleanup_unconfirmed") as blocked:
++            probe._command(args, timeout=1)
++        assert blocked.value.primary_code == "command_reader_failed"
++    with pytest.raises(ProbeError, match="private_cleanup_unconfirmed") as uncertain:
++        probe.sample("location", duration_ms=10)
++    assert uncertain.value.primary_code == "command_reader_failed"
++    with pytest.raises(ProbeError, match="observation_recovery_required"):
++        probe.sample("location", duration_ms=10)
++    assert len(processes) == 1 and len(starts) == failed_start
+ 
+ 
+ def test_primary_failure_survives_private_cleanup_failure(bridge, monkeypatch):
+diff --git a/tests/agent/test_reader_start_ownership.py b/tests/agent/test_reader_start_ownership.py
+new file mode 100644
+index 0000000..bb0912d
+--- /dev/null
++++ b/tests/agent/test_reader_start_ownership.py
+@@ -0,0 +1,228 @@
++"""Real process probes isolate deliberately unresolved thread-start ownership."""
++
++import json
++import subprocess
++import sys
++import threading
++import time
++from pathlib import Path
++
++import pytest
++
++
++@pytest.mark.parametrize("reader_number", [1, 2])
++@pytest.mark.parametrize(
++    ("exception", "phase", "ready_delay"),
++    [
++        (exc, phase, 0)
++        for exc in ("KeyboardInterrupt", "SystemExit")
++        for phase in ("before_launch", "before_ident", "delayed_bootstrap")
++    ]
++    + [("RuntimeError", "before_launch", 0), ("KeyboardInterrupt", "before_ident", 2.1)],
++)
++def test_interrupted_reader_start_keeps_bounded_ownership(
++    tmp_path, reader_number, exception, phase, ready_delay
++):
++    result = subprocess.run(
++        [
++            sys.executable,
++            __file__,
++            str(tmp_path),
++            str(reader_number),
++            exception,
++            phase,
++            str(ready_delay),
++        ],
++        capture_output=True,
++        text=True,
++        timeout=10,
++    )
++    assert result.returncode == 0, result.stderr
++    observed = json.loads(result.stdout)
++    assert observed["exception"] == ("ProbeError" if exception == "RuntimeError" else exception)
++    if exception == "RuntimeError":
++        assert observed["code"] == "command_cleanup_unconfirmed"
++        assert observed["primary_code"] == "command_reader_failed"
++    assert observed["elapsed"] < 1.25, observed
++    assert observed["lock_released"]
++    assert observed["child_reaped"]
++    assert observed["pending_readers"] == reader_number
++    assert observed["blocked_codes"] == ["command_cleanup_unconfirmed"] * 3
++    assert observed["popen_count_before_recovery"] == 1
++    assert observed["reader_attempts_before_recovery"] == reader_number
++    assert observed["target_has_ident"] == (phase == "before_ident")
++    assert not observed["main_closed_attempted_pipe"]
++    if phase != "before_launch":
++        assert observed["recovered"] == "recovered\n"
++
++
++def _probe(directory, reader_number, exception_name, phase, ready_delay=0):
++    # Import the exact source tree beside this test in the isolated interpreter.
++    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
++    from swu_happyrun.drivers import command
++
++    exception_type = {
++        "KeyboardInterrupt": KeyboardInterrupt,
++        "SystemExit": SystemExit,
++        "RuntimeError": RuntimeError,
++    }[exception_name]
++    original_popen = subprocess.Popen
++    start_name = (
++        "_start_joinable_thread"
++        if hasattr(threading, "_start_joinable_thread")
++        else "_start_new_thread"
++    )
++    original_start = getattr(threading, start_name)
++    original_bootstrap = threading.Thread._bootstrap_inner
++    entered, release, reading = (threading.Event() for _ in range(3))
++    attempts, processes, attempted_pipes, main_closed = [], [], [], []
++    marker = Path(directory) / "descendant-ready"
++    descendant_release = Path(directory) / "descendant-release"
++    descendant_done = Path(directory) / "descendant-done"
++    injected_at = None
++    main_ident = threading.get_ident()
++
++    class Pipe:
++        def __init__(self, pipe):
++            self.pipe = pipe
++
++        def read1(self, size):
++            reading.set()
++            return self.pipe.read1(size)
++
++        def close(self):
++            if threading.get_ident() == main_ident:
++                main_closed.append(self)
++            self.pipe.close()
++
++    def bootstrap(thread):
++        if thread is attempts[-1] and len(attempts) == reader_number:
++            entered.set()
++            assert release.wait(5)
++        original_bootstrap(thread)
++
++    def start(function, *args, **kwargs):
++        nonlocal injected_at
++        thread = function.__self__
++        attempts.append(thread)
++        if injected_at is not None or len(attempts) != reader_number:
++            return original_start(function, *args, **kwargs)
++        attempted_pipes.append(getattr(processes[0], ("stdout", "stderr")[reader_number - 1]))
++        if phase != "before_launch":
++            original_start(function, *args, **kwargs)
++            assert entered.wait(2)
++            assert thread.ident is None
++        injected_at = time.monotonic()
++        raise exception_type("synthetic interruption")
++
++    def popen(*args, **kwargs):
++        # A failed prerequisite must never turn a later forbidden call into
++        # the first injected startup, or silently launch an extra child.
++        assert not processes, "unexpected Popen while reader ownership is pending"
++        process = original_popen(*args, **kwargs)
++        processes.append(process)
++        # Fixture setup is separate from the production cleanup budget.
++        deadline = time.monotonic() + 5
++        while not marker.exists():
++            assert time.monotonic() < deadline, "descendant readiness was not established"
++            time.sleep(0.005)
++        target = ("stdout", "stderr")[reader_number - 1]
++        setattr(process, target, Pipe(getattr(process, target)))
++        original_kill = process.kill
++
++        def kill():
++            if phase == "before_ident":
++                release.set()
++                assert reading.wait(2)
++                # Allow BufferedReader.read1 to acquire its lock before cleanup.
++                time.sleep(0.03)
++            original_kill()
++
++        process.kill = kill
++        return process
++
++    descendant = (
++        "import time; from pathlib import Path; "
++        f"time.sleep({ready_delay!r}); Path({str(marker)!r}).touch(); "
++        "deadline=time.monotonic()+8\n"
++        f"while not Path({str(descendant_release)!r}).exists():\n"
++        "    if time.monotonic() >= deadline: raise SystemExit('fixture release missing')\n"
++        "    time.sleep(.005)\n"
++        f"Path({str(descendant_done)!r}).touch()"
++    )
++    source = (
++        "import subprocess,sys,time; "
++        f"subprocess.Popen([sys.executable,'-c',{descendant!r}]); time.sleep(5)"
++    )
++    command.subprocess.Popen = popen
++    setattr(threading, start_name, start)
++    threading.Thread._bootstrap_inner = bootstrap
++    observed = {}
++    began = time.monotonic()
++    try:
++        try:
++            command.run_readonly(Path(sys.executable), "-c", source, timeout=0.1)
++        except BaseException as exc:
++            expected_type = (
++                command.ProbeError if exception_name == "RuntimeError" else exception_type
++            )
++            if not isinstance(exc, expected_type) or injected_at is None:
++                raise AssertionError(
++                    f"initial capture failed before injection: {type(exc).__name__}; "
++                    f"reader_attempts={len(attempts)}; descendant_ready={marker.exists()}"
++                ) from exc
++            observed["exception"] = type(exc).__name__
++            observed["code"] = getattr(exc, "code", None)
++            observed["primary_code"] = getattr(exc, "primary_code", None)
++        assert injected_at is not None, "initial capture never reached the injected interruption"
++        observed["elapsed"] = time.monotonic() - injected_at
++        observed["total_elapsed"] = time.monotonic() - began
++        observed["lock_released"] = not command._CAPTURE_LOCK.locked()
++        observed["child_reaped"] = processes[0].poll() is not None
++        pending = command._PENDING_CAPTURE
++        observed["pending_readers"] = None if pending is None else len(pending[1])
++        assert observed["pending_readers"] == reader_number, (
++            f"initial capture ownership lost: {observed}"
++        )
++        observed["blocked_codes"] = []
++        for _ in range(3):
++            try:
++                command.run_readonly(Path(sys.executable), "-c", "print('forbidden')")
++            except command.ProbeError as exc:
++                observed["blocked_codes"].append(exc.code)
++        observed["popen_count_before_recovery"] = len(processes)
++        observed["reader_attempts_before_recovery"] = len(attempts)
++        observed["target_has_ident"] = attempts[-1].ident is not None
++        observed["main_closed_attempted_pipe"] = any(p in main_closed for p in attempted_pipes)
++    finally:
++        setattr(threading, start_name, original_start)
++        threading.Thread._bootstrap_inner = original_bootstrap
++        command.subprocess.Popen = original_popen
++        release.set()
++        descendant_release.touch()
++        # Cleanup belongs only to this disposable fixture. Assertions above
++        # already recorded whether production reaped its direct child.
++        for process in processes:
++            if process.poll() is None:
++                original_popen.kill(process)
++            process.wait(timeout=2)
++    deadline = time.monotonic() + 5
++    while not descendant_done.exists():
++        assert time.monotonic() < deadline, "fixture descendant did not acknowledge release"
++        time.sleep(0.005)
++    if phase != "before_launch":
++        deadline = time.monotonic() + 5
++        for thread in attempts:
++            while thread.ident is None:
++                assert time.monotonic() < deadline
++                time.sleep(0.005)
++            thread.join(max(0, deadline - time.monotonic()))
++            assert not thread.is_alive()
++        observed["recovered"] = command.run_readonly(
++            Path(sys.executable), "-c", "print('recovered')"
++        )
++    print(json.dumps(observed))
++
++
++if __name__ == "__main__":
++    _probe(sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], float(sys.argv[5]))
+diff --git a/tests/agent/test_readonly_capture.py b/tests/agent/test_readonly_capture.py
+index 66f9d4b..98547dd 100644
+--- a/tests/agent/test_readonly_capture.py
++++ b/tests/agent/test_readonly_capture.py
+@@ -106,28 +106,6 @@ def test_missing_executable_has_safe_error(tmp_path):
+     assert "private" not in str(caught.value)
+ 
+ 
+-@pytest.mark.parametrize("failed_start", [1, 2])
+-def test_reader_start_failure_is_safe_and_cleans_direct_child(monkeypatch, failed_start):
+-    import threading
+-
+-    original = threading.Thread.start
+-    starts = 0
+-
+-    def start(thread):
+-        nonlocal starts
+-        starts += 1
+-        if starts == failed_start:
+-            raise RuntimeError("private resource error")
+-        return original(thread)
+-
+-    monkeypatch.setattr(threading.Thread, "start", start)
+-    began = time.monotonic()
+-    with pytest.raises(ProbeError, match="command_reader_failed") as caught:
+-        child("import time; time.sleep(10)")
+-    assert "private" not in str(caught.value)
+-    assert time.monotonic() - began < 2
+-
+-
+ def test_exact_output_cap_is_allowed():
+     assert len(child("import sys; sys.stdout.buffer.write(b'x' * 1048576)")) == 1048576
+ 
+diff --git a/tests/container/test_http_status_diagnostics.py b/tests/container/test_http_status_diagnostics.py
+new file mode 100644
+index 0000000..dee74fa
+--- /dev/null
++++ b/tests/container/test_http_status_diagnostics.py
+@@ -0,0 +1,74 @@
++"""Exercise bounded status diagnostics through the real HTTP client adapter."""
++
++import importlib.util
++from pathlib import Path
++
++import httpx
++import pytest
++
++_spec = importlib.util.spec_from_file_location(
++    "status_smoke", Path(__file__).resolve().parents[2] / "deploy/smoke_container.py"
++)
++smoke = importlib.util.module_from_spec(_spec)
++_spec.loader.exec_module(smoke)
++
++
++@pytest.mark.parametrize("status", [401, 403, 429, 500, 503])
++@pytest.mark.parametrize(
++    ("method", "path", "label"),
++    [
++        ("GET", "jobs?limit=100&before=private-token", "jobs"),
++        ("GET", "jobs/private-token", "job"),
++        ("POST", "jobs/private-token/renew", "job_renew"),
++        ("POST", "private-token?secret=private-token", "unknown"),
++        ("PRIVATE-TOKEN", "jobs/private-token/private-token", "unknown"),
++    ],
++)
++def test_unexpected_status_has_only_fixed_fields(status, method, path, label):
++    calls = []
++
++    def respond(request):
++        calls.append(request)
++        return httpx.Response(
++            status,
++            content=b"private-token invalid JSON",
++            headers={"X-Private": "private-token"},
++        )
++
++    api = smoke.Api(smoke.BASE, "private-token", "agent-token", "other-token")
++    assert api.http.timeout == httpx.Timeout(5)
++    api.http.close()
++    api.http = httpx.Client(
++        base_url=smoke.BASE + "/api/v1/", transport=httpx.MockTransport(respond)
++    )
++    try:
++        with pytest.raises(smoke.SmokeFailure) as caught:
++            api.call(method, path)
++        safe_method = method if method in {"GET", "POST"} else "unknown"
++        assert str(caught.value) == (
++            f"Unexpected API status method={safe_method} route={label} expected=200 actual={status}"
++        )
++        assert len(calls) == 1
++        assert "private-token" not in str(caught.value)
++    finally:
++        api.http.close()
++
++
++@pytest.mark.parametrize("status", [200, 201, 403])
++def test_expected_status_keeps_original_return_and_single_request(status):
++    calls = []
++
++    def respond(request):
++        calls.append(request)
++        return httpx.Response(status, json={"result": "ok"})
++
++    api = smoke.Api(smoke.BASE, "admin-token", "agent-token", "other-token")
++    api.http.close()
++    api.http = httpx.Client(
++        base_url=smoke.BASE + "/api/v1/", transport=httpx.MockTransport(respond)
++    )
++    try:
++        assert api.call("GET", "jobs", expected=status) == {"result": "ok"}
++        assert len(calls) == 1
++    finally:
++        api.http.close()

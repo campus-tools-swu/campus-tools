@@ -22,7 +22,7 @@ OLD_REPO_URLS = tuple(f"github.com/{owner}/swu-checkin" for owner in ("matchallc
 NEW_REPO = "campus-tools-swu/campus-tools"
 
 # 历史记录与被并入项目的自有文档：不参与本仓库的身份断言。
-HISTORICAL_PREFIXES = ("docs/releases/", "docs/superpowers/", "deploy/xgdt/")
+HISTORICAL_PREFIXES = ("docs/releases/", "docs/superpowers/", "docs/archive/", "deploy/xgdt/")
 IMPORTED_PREFIXES = ("rust/", "py/")
 SKIP_DIRS = {".git", "node_modules", ".venv", "target", "__pycache__", ".mypy_cache", ".pytest_cache"}
 IDENTITY_SUFFIXES = {".md", ".txt", ".yml", ".yaml", ".service", ".rs", ".py", ".toml", ".sh"}
@@ -108,8 +108,91 @@ def test_living_markdown_has_no_broken_relative_links() -> None:
     assert broken == [], f"相对链接断链：{broken}"
 
 
+def test_deleted_repos_have_archives() -> None:
+    """删除源仓的前提：非代码资产已导出，且未合并 PR 的 patch 非空。"""
+    archive = REPO / "docs" / "archive"
+    for name in ("README.md", "swu-cli-issues.md", "swu-happyrun-issues.md"):
+        assert (archive / name).is_file() and (archive / name).stat().st_size > 500
+    patches = sorted((archive / "swu-happyrun-prs").glob("*.patch"))
+    assert len(patches) == 6, [p.name for p in patches]
+    assert all(p.stat().st_size > 1000 for p in patches)
+    # 存档里必须还能查出那条「swu-cli 仍打退役 of 网关」的记录
+    assert "of 网关" in (archive / "swu-cli-issues.md").read_text(encoding="utf-8")
+    # 存档自己要说清当前状态与重放方式：-p1（不是 -p2，会多剥一层目录）+ --3way（main 已漂移）
+    readme = (archive / "README.md").read_text(encoding="utf-8")
+    assert "归档" in readme and "delete_repo" in readme, "存档必须写明源仓当前是归档还是已删除"
+    assert "-p1 --directory=py/happyrun" in readme
+
+
+def test_per_directory_licenses_are_declared() -> None:
+    """单仓并存多种许可：文档必须逐目录交代，且许可文本要随目录存在。"""
+    doc = (REPO / "docs" / "repository-layout.md").read_text(encoding="utf-8")
+    assert "AGPL-3.0" in doc and "不代表整个仓库" in doc
+
+    cli_license = (REPO / "rust" / "cli" / "LICENSE").read_text(encoding="utf-8", errors="ignore")
+    assert "AFFERO" in cli_license[:4000].upper()
+    helper_license = (REPO / "py" / "runhelper" / "LICENSE").read_text(encoding="utf-8", errors="ignore")
+    assert "MIT License" in helper_license[:200]
+    # happyrun 没有独立 LICENSE，必须由文档显式说明它随根许可
+    assert not (REPO / "py" / "happyrun" / "LICENSE").exists()
+    assert "无独立 LICENSE" in doc
+
+
+def test_org_inventory_is_documented() -> None:
+    doc = (REPO / "docs" / "repository-layout.md").read_text(encoding="utf-8")
+    for repo in ("swu-notice", "swu-busmini", "swu-computerscience"):
+        assert f"campus-tools-swu/{repo}" in doc, f"组织清单缺少 {repo}"
+
+
 @pytest.mark.parametrize("name", ["checkin-status-v1.json", "run-record-status-v1.json"])
 def test_contract_files_exist_and_layout_doc_flags_ci_gap(name: str) -> None:
     doc = (REPO / "docs" / "repository-layout.md").read_text(encoding="utf-8")
     assert (REPO / "contracts" / name).is_file()
-    assert "CI 覆盖缺口" in doc, "仓库布局必须写明导入项目的 CI 覆盖缺口"
+    assert "## CI 覆盖" in doc, "仓库布局必须写明导入项目的 CI 覆盖方式"
+
+
+def test_v4_one_shot_installer_and_its_requirements_exist() -> None:
+    """v4 线的一键安装脚本与它引用的依赖清单都必须在仓库里。
+
+    2026-12-30 部署 v4 时，`requirements-v4.txt` 只写在服务器 `/opt/swu-checkin-v4/`，
+    而脚本与 `DEPLOYMENT.md` 都在引用它——仓库与 `v4.0.0` tag 里都没有这个文件，
+    「一键安装」当时其实是断的。这条测试钉住三者不再各说各话。
+    """
+    script = REPO / "deploy" / "ruishu" / "install-v4-server.sh"
+    text = script.read_text(encoding="utf-8")
+    assert text.startswith("#!/bin/bash")
+    assert script.stat().st_mode & 0o111, "install-v4-server.sh 需要可执行位"
+    assert "swu-checkin-v4.timer" in text and "systemd-analyze verify" in text
+
+    requirements = REPO / "deploy" / "ruishu" / "requirements-v4.txt"
+    assert f'"${{raw_url}}/deploy/ruishu/{requirements.name}"' in text, "脚本必须抓仓库里的那份依赖清单"
+
+    pins = {ln.split("==")[0].strip() for ln in requirements.read_text(encoding="utf-8").splitlines() if "==" in ln}
+    assert {"playwright", "opencv-python-headless", "numpy", "ddddocr", "onnxruntime"} <= pins
+
+    deployment = (REPO / "DEPLOYMENT.md").read_text(encoding="utf-8")
+    assert "deploy/ruishu/requirements-v4.txt" in deployment
+    assert "install-v4-server.sh" in deployment
+
+
+def test_readme_explains_how_both_jobs_are_used() -> None:
+    """README 必须让新人知道两件事各自怎么干、看什么算成功。"""
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert "## 这个仓库现在干两件事" in readme
+    assert readme.count("**看什么算成功**") == 2, "打卡与乐跑各自都要写明成功判据"
+    assert "py -3 deploy\\lpt\\lpt.py" in readme, "Windows 的乐跑写法必须出现"
+    assert "install-v4-server.sh" in readme and "swu-checkin-v4.timer" in readme
+
+
+def test_agent_prompts_cover_both_jobs_on_both_platforms() -> None:
+    """Agent 提示词必须覆盖两件事：打卡（Linux / Windows / macOS）与乐跑（Unix 类 + Windows）。"""
+    doc = (REPO / "docs" / "agent-deployment.md").read_text(encoding="utf-8")
+    assert "## 场景七：步道乐跑首次上线验收（Linux / macOS）" in doc
+    assert "## 场景八：步道乐跑在 Windows 10/11 上跑" in doc
+    assert "py -3 deploy\\lpt\\lpt.py" in doc, "Windows 提示词必须给可用的解释器写法"
+    assert "upload_unconfirmed" in doc and "禁止重传" in doc, "乐跑最容易做错的事必须写进提示词"
+    assert "install-v4-server.sh" in doc, "场景六必须给出一键脚本入口"
+
+    block = doc.split("## 场景六")[1].split("## 场景七")[0]
+    numbers = [int(line.split(".", 1)[0]) for line in block.splitlines() if re.match(r"^\d+\. ", line)]
+    assert numbers == sorted(set(numbers)), f"场景六的步骤编号必须递增且不重复，实际 {numbers}"

@@ -34,4 +34,4 @@ Release 工作流在 PR/手动运行时只读预检同一源码的 Python 和原
 
 ## 许可证与署名
 
-MatchAll 自有源码、原创应用标志和界面线条图标和新的原创代码贡献采用 MatchAll 非商业源码共享许可 1.0。上游代码保留 MIT 许可及原作者署名。两份许可全文均见 [LICENSE](LICENSE)。`py/runhelper/` 来自同学的 [rebornnight/run-helper](https://github.com/rebornnight/run-helper)（MIT，`Copyright (c) 2026`），归属、导入方式与移植计划见 [UPSTREAM.md](py/runhelper/UPSTREAM.md)；`deploy/xgdt/` vendored 的 [Sorynthia/swu-checkin](https://github.com/Sorynthia/swu-checkin) 同样保留 MIT 署名。
+MatchAll 自有源码、原创应用标志和界面线条图标和新的原创代码贡献采用 MatchAll 非商业源码共享许可 1.0。上游代码保留 MIT 许可及原作者署名。两份许可全文均见 [LICENSE](LICENSE)。`py/runhelper/` 来自同学的 [rebornnight/run-helper](https://github.com/rebornnight/run-helper)（MIT，`Copyright (c) 2026`），归属、导入方式与移植计划见 [UPSTREAM.md](py/runhelper/UPSTREAM.md)；`deploy/xgdt/` vendored 的 [Sorynthia/swu-checkin](https://github.com/Sorynthia/swu-checkin) 同样保留 MIT 署名。`rust/cli/`（原 `swu-cli`）则是 **AGPL-3.0**（`rust/cli/LICENSE`）。因此本仓库同时存在 MatchAll 非商业许可、AGPL-3.0 与 MIT 三份许可文本，**根 `LICENSE` 不代表整个仓库**，再分发时按 [仓库布局](docs/repository-layout.md) 的许可表逐目录判定。
