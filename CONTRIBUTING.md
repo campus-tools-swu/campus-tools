@@ -1,25 +1,25 @@
 # 贡献指南
 
-感谢你考虑为 `matchallcode/swu-checkin` 做出贡献。
+感谢你考虑为 `campus-tools-swu/campus-tools` 做出贡献。
 
-本项目是由 [MatchAll](https://github.com/matchallcode) 独立维护的 [Sorynthia/swu-checkin](https://github.com/Sorynthia/swu-checkin) fork。本 fork 的 Issue、Pull Request、发布和支持均在[当前仓库](https://github.com/matchallcode/swu-checkin)处理；除非问题可以在未经修改的上游版本中独立复现，否则请不要将本 fork 的问题转交上游作者。
+本项目是由 [MatchAll](https://github.com/matchallcode) 独立维护的 [Sorynthia/swu-checkin](https://github.com/Sorynthia/swu-checkin) fork。本 fork 的 Issue、Pull Request、发布和支持均在[当前仓库](https://github.com/campus-tools-swu/campus-tools)处理；除非问题可以在未经修改的上游版本中独立复现，否则请不要将本 fork 的问题转交上游作者。
 
 ## 如何贡献
 
 ### 报告问题
 
-- 使用[当前仓库 Issues](https://github.com/matchallcode/swu-checkin/issues) 报告 bug 或提出功能请求
+- 使用[当前仓库 Issues](https://github.com/campus-tools-swu/campus-tools/issues) 报告 bug 或提出功能请求
 - 提供清晰的标题和详细的描述
 - 包含复现步骤、环境信息和预期行为
 - 认证或接口问题只附结构信息；不要提交账号、密码、验证码、token、ticket、OAuth state/code、完整回调 URL、地址或坐标
 
 ### 提交代码
 
-1. Fork [matchallcode/swu-checkin](https://github.com/matchallcode/swu-checkin)
+1. Fork [campus-tools-swu/campus-tools](https://github.com/campus-tools-swu/campus-tools)
 2. 从最新 `main` 创建单一用途分支 (`git checkout -b fix/short-description`)
 3. 提交范围清晰的修改 (`git commit -m 'fix: short description'`)
 4. 推送到分支 (`git push origin fix/short-description`)
-5. 向 `matchallcode/swu-checkin:main` 创建 Pull Request
+5. 向 `campus-tools-swu/campus-tools:main` 创建 Pull Request
 
 ### 代码规范
 
@@ -66,7 +66,15 @@ uv lock --check
 
 普通 CI 由 `changes` 选择检查范围：通常执行 `linux-quality`、`windows-quality` 与 `rust-quality`；仅可信 ImgBot 对指定预览 PNG 的原地修改走 `preview-quality`，由 `quality` 按所选路径汇总。普通 Markdown 修改仍走完整三组检查；另有 actionlint、systemd 单元校验、Unix DAC 权限测试、Windows PowerShell/Android 签名保管校验、Rust workspace/clippy/cargo-deny/MSRV 与边界检查。原生工作流只保留手动运行与 `workflow_call(ref)`；PR 的路径过滤由 `release.yml` 统一负责，再按精确同一 SHA 调用 Linux CLI、Windows、macOS 和 Android，避免重复构建，并审核实际安装包及许可来源。它们仍不属于普通 `quality` 的依赖；是否触发以各 workflow 的实际路径规则为准。PR 预检不发布且不接触发行签名秘密。请勿删除或跳过安全测试，也不要把未执行的平台检查记作通过。
 
-当前源码的 Rust 工作区（CLI/Windows/macOS）版本为 **4.0.0**；实际最新公开版以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 为准，版本准备与草稿不等于已公开。末代 Python 实现已归档在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1)。[v4.0.0 发行说明](docs/releases/v4.0.0.md)记录最新下载、升级和平台限制；[v2.1.0 说明](docs/releases/v2.1.0.md)与 [发布准备](docs/releases/release-readiness.md)仅保留当时的历史证据。三段数字版本配合 GitHub Pre-release 属性使用，不能直接改为 `2.1.0rc1` 后假设 Windows 安装器仍接受。版本、锁文件、内嵌许可证或签名变化均须审核变化后的实际包。已发布 tag 和资产不可用不同代码重新打包覆盖。
+当前源码的 Rust 工作区（CLI/Windows/macOS）版本为 **4.0.0**；实际最新公开版以 [Latest Release](https://github.com/campus-tools-swu/campus-tools/releases/latest) 为准，版本准备与草稿不等于已公开。末代 Python 实现已归档在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v2.4.1)。[v4.0.0 发行说明](docs/releases/v4.0.0.md)记录最新下载、升级和平台限制；[v2.1.0 说明](docs/releases/v2.1.0.md)与 [发布准备](docs/releases/release-readiness.md)仅保留当时的历史证据。三段数字版本配合 GitHub Pre-release 属性使用，不能直接改为 `2.1.0rc1` 后假设 Windows 安装器仍接受。版本、锁文件、内嵌许可证或签名变化均须审核变化后的实际包。已发布 tag 和资产不可用不同代码重新打包覆盖。
+
+### 单仓库里的四块代码
+
+本仓库同时托管查寝打卡（根 `crates/` + `deploy/` + `tests/`）、教务 CLI（`rust/cli/`）、步道乐跑（`py/happyrun/`）与同学的 run-helper（`py/runhelper/`，MIT），背景见 [仓库布局](docs/repository-layout.md)。三条约定：
+
+1. **导入目录不参与本仓库门禁**：`rust/cli`、`py/happyrun`、`py/runhelper` 已在 `pyproject.toml` 的 `extend-exclude` 里排除，各自的 `.github/` 也没有并入，所以它们的测试**目前不在本仓 CI 内**；要改它们先按「移植进主链」处理，不要原地顺手格式化。
+2. **`rust/cli/` 是独立 Cargo workspace**：构建要 `cd rust/cli`；它与根 workspace 里同名的 `swu-core` / `swu-notify` / `swu-ocr` / `swu-cli` 暂不合并。
+3. **改状态语义必须同时改契约**：`contracts/*.json` 是唯一来源，`tests/test_contracts.py` 会把契约逐条对齐到 `deploy/ruishu/ruishu.py` 的常量与 `docs/cli-reference.md` 的状态码表；只改实现不改契约会直接在 CI 红。
 
 ## 行为准则
 

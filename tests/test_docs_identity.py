@@ -1,0 +1,115 @@
+"""仓库身份与文档链接的防漂移测试。
+
+2027-01-01 四仓合一（`matchallcode/swu-checkin` → `campus-tools-swu/campus-tools`）之后，
+活文档必须指向新仓，并把新增的「仓库布局 / 状态契约」两节留在导航里。
+历史归档（`docs/releases/`、`docs/superpowers/`）与三个导入项目（`rust/`、`py/`）
+保留当时的仓名，不参与断言。
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import pathlib
+import re
+
+import pytest
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+
+# 旧仓名的 **URL 形态** 才是运维风险（badge、下载、workflow 引用、AI Agent 照抄）；
+# 正文里以反引号交代的「由 matchallcode/swu-checkin transfer 改名」是必要历史，允许保留。
+OLD_REPO_URLS = tuple(f"github.com/{owner}/swu-checkin" for owner in ("matchallcode", "Maximora-byte"))
+NEW_REPO = "campus-tools-swu/campus-tools"
+
+# 历史记录与被并入项目的自有文档：不参与本仓库的身份断言。
+HISTORICAL_PREFIXES = ("docs/releases/", "docs/superpowers/", "deploy/xgdt/")
+IMPORTED_PREFIXES = ("rust/", "py/")
+SKIP_DIRS = {".git", "node_modules", ".venv", "target", "__pycache__", ".mypy_cache", ".pytest_cache"}
+IDENTITY_SUFFIXES = {".md", ".txt", ".yml", ".yaml", ".service", ".rs", ".py", ".toml", ".sh"}
+
+_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)")
+
+
+def _rel(path: pathlib.Path) -> str:
+    return path.relative_to(REPO).as_posix()
+
+
+def _living_files(suffixes: set[str] | None = None) -> list[pathlib.Path]:
+    allowed = IDENTITY_SUFFIXES if suffixes is None else suffixes
+    found: list[pathlib.Path] = []
+    for path in sorted(REPO.rglob("*")):
+        if not path.is_file() or path.suffix not in allowed:
+            continue
+        if any(part in SKIP_DIRS for part in path.relative_to(REPO).parts):
+            continue
+        rel = _rel(path)
+        if rel.startswith(HISTORICAL_PREFIXES) or rel.startswith(IMPORTED_PREFIXES):
+            continue
+        found.append(path)
+    return found
+
+
+def test_living_files_do_not_mention_the_old_repo_name() -> None:
+    offenders = [
+        _rel(path)
+        for path in _living_files()
+        if any(old in path.read_text(encoding="utf-8", errors="ignore") for old in OLD_REPO_URLS)
+    ]
+    assert offenders == [], f"活文档仍链接旧仓：{offenders}"
+
+
+def test_transfer_provenance_is_recorded_once_each() -> None:
+    """改名这件事必须在 README 与 MAINTAINERS 里留下出处，但不再出现旧链接。"""
+    for name in ("README.md", "MAINTAINERS.md"):
+        text = (REPO / name).read_text(encoding="utf-8")
+        assert "matchallcode/swu-checkin" in text, f"{name} 应记录 transfer 来源"
+        assert text.count("matchallcode/swu-checkin") == 1, f"{name} 里旧仓名只应作为出处出现一次"
+
+
+def test_readme_announces_the_suite_and_links_the_new_sections() -> None:
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert NEW_REPO in readme
+    assert "校园工具集" in readme, "README 标题应说明这是一个工具集单仓，而不只是查寝脚本"
+    for target in ("docs/repository-layout.md", "contracts/README.md"):
+        assert f"({target})" in readme, f"README 文档导航缺少 {target}"
+        assert (REPO / target).is_file()
+
+
+def test_docs_center_links_layout_and_contracts() -> None:
+    center = (REPO / "docs" / "README.md").read_text(encoding="utf-8")
+    assert "(repository-layout.md)" in center
+    assert "(../contracts/README.md)" in center
+
+
+def test_docs_review_date_is_after_the_merge() -> None:
+    center = (REPO / "docs" / "README.md").read_text(encoding="utf-8")
+    match = re.search(r"文档核对日期[：:]\s*(\d{4})-(\d{2})-(\d{2})", center)
+    assert match is not None, "docs/README.md 缺少「文档核对日期」"
+    reviewed = dt.date(*(int(part) for part in match.groups()))
+    assert reviewed >= dt.date(2027, 1, 1), f"文档核对日期过旧：{reviewed}"
+
+
+def test_imported_directories_exist_as_documented() -> None:
+    for directory in ("rust/cli", "py/happyrun", "py/runhelper", "contracts", "crates"):
+        assert (REPO / directory).is_dir(), f"文档声明的目录缺失：{directory}/"
+    assert (REPO / "py" / "runhelper" / "UPSTREAM.md").is_file()
+    assert (REPO / "py" / "runhelper" / "LICENSE").is_file(), "MIT 上游必须随目录保留 LICENSE"
+
+
+def test_living_markdown_has_no_broken_relative_links() -> None:
+    broken: list[str] = []
+    for path in _living_files({".md"}):
+        for match in _LINK_RE.finditer(path.read_text(encoding="utf-8")):
+            target = match.group(1).split("#", 1)[0]
+            if not target or target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            if not (path.parent / target).resolve().exists():
+                broken.append(f"{_rel(path)} -> {match.group(1)}")
+    assert broken == [], f"相对链接断链：{broken}"
+
+
+@pytest.mark.parametrize("name", ["checkin-status-v1.json", "run-record-status-v1.json"])
+def test_contract_files_exist_and_layout_doc_flags_ci_gap(name: str) -> None:
+    doc = (REPO / "docs" / "repository-layout.md").read_text(encoding="utf-8")
+    assert (REPO / "contracts" / name).is_file()
+    assert "CI 覆盖缺口" in doc, "仓库布局必须写明导入项目的 CI 覆盖缺口"
