@@ -1,8 +1,8 @@
 # Windows 桌面版
 
-Windows x64 桌面版由 MatchAll 维护，项目当前正式版本 **4.0.0**；安装器与免安装 ZIP 见 [v4.0.0](https://github.com/campus-tools-swu/campus-tools/releases/tag/v4.0.0)。桌面端自 `3.0.0` 起已切换为纯 Rust + Slint `1.16.1` 原生应用，内置 `ddddocr 1.6.1` 模型与 ONNX Runtime `1.23.2` 动态库，无需 Python、uv 或 Tcl/Tk 环境，安装器默认仅为当前用户安装。Windows 包尚未获得 Authenticode 签名，干净 Windows 10/11 实机覆盖有限；不要把云端构建和 GUI smoke 当作所有用户环境保证。见 [v4.0.0 版本说明](releases/v4.0.0.md)。
+Windows x64 桌面版由 MatchAll 维护，项目当前正式版本 **4.0.0**；安装器与免安装 ZIP 见 [v4.0.0](https://github.com/campus-tools-swu/campus-tools/releases/tag/v4.0.0)。桌面端是纯 Rust + Slint `1.16.1` 原生应用，内置 `ddddocr 1.6.1` 模型与 ONNX Runtime `1.23.2` 动态库，无需 Python、uv 或 Tcl/Tk 环境，安装器默认仅为当前用户安装。Windows 包尚未获得 Authenticode 签名，干净 Windows 10/11 实机覆盖有限；不要把云端构建和 GUI smoke 当作所有用户环境保证。见 [v4.0.0 版本说明](releases/v4.0.0.md)。
 
-历史里程碑参考：Python 基线阶段（`2.4.1`）及 Rust `PR #104` / `rust-v2.4.1-pre.1` 阶段已完成 `windows-desktop-rust.yml` 的 Inno Setup / Portable 构建、`--self-test`、计划任务冒烟、隔离安装/卸载及从 Python `v2.4.1` 原地升级校验。每个记录只证明对应源码 commit 的检查结果，不构成学校认证、Windows 10/11 全面支持或未来候选 tag 资产的保证。
+验收边界：每条验收记录只证明对应源码 commit 的检查结果（构建、`--self-test`、计划任务冒烟、隔离安装/卸载），不构成学校认证、Windows 10/11 全面支持或未来候选 tag 资产的保证。
 
 免安装使用可选择完整应用 ZIP，见 [Windows 免安装指南](windows-portable.md)。构建输出明确命名的 `SWUCheckin-4.0.0-win-x64-Portable.zip`；安装版行为和用户数据目录不变。
 
@@ -30,7 +30,7 @@ Windows x64 桌面版由 MatchAll 维护，项目当前正式版本 **4.0.0**；
 
 需要彻底清理时，先确认任务已删除、应用已退出，并确认目录中没有仍在使用的脚本部署数据；勿将此目录内容发给他人。
 
-从旧脚本迁移时：若检测到旧 `SWUCheckin-Daily` 任务仍已注册（即使已禁用），桌面版会拒绝启用新任务，以免保留两套调度。先删除旧任务登记，再启用桌面任务；桌面安装与卸载都不会改动旧任务。旧脚本卸载器会递归删除共用的 `%LOCALAPPDATA%\SWUCheckin`，因此若已保存桌面配置，请勿用旧卸载器迁移。详细步骤见 [脚本部署与迁移](windows.md)。
+从旧脚本迁移时：若检测到旧 `SWUCheckin-Daily` 任务仍已注册（即使已禁用），桌面版会拒绝启用新任务，以免保留两套调度。先删除旧任务登记，再启用桌面任务；桌面安装与卸载都不会改动旧任务。旧脚本卸载器会递归删除共用的 `%LOCALAPPDATA%\SWUCheckin`，因此若已保存桌面配置，请勿用旧卸载器迁移。详细步骤见 [脚本部署与迁移](archive/windows-python.md)。
 
 ## 第一次使用与计划任务
 
@@ -55,7 +55,7 @@ Windows x64 桌面版由 MatchAll 维护，项目当前正式版本 **4.0.0**；
 
 ## 构建环境（开发者）
 
-请使用 Windows x64。从 `v3.0.0` 起默认构建目标为原生 Rust 桌面应用，依赖固定清单验证模型与动态库，不再打包 CPython、Tcl/Tk、PyInstaller、OpenCV 或 NumPy。
+请使用 Windows x64。构建目标是原生 Rust 桌面应用：依赖固定清单验证模型与动态库，不打包 CPython、Tcl/Tk、PyInstaller、OpenCV 或 NumPy。
 
 1. 安装 Rust 工具链（`rust-version = 1.89` 及以上，推荐当前稳定版，含 `x86_64-pc-windows-msvc` 与 MSVC C++ 生成工具）
 2. 安装 Python 3.13 与 uv（用于辅助抽取校验与许可清单核对）
@@ -92,7 +92,7 @@ Windows x64 桌面版由 MatchAll 维护，项目当前正式版本 **4.0.0**；
 
 - `--self-test`（合成数据验证 OCR 模型完整性、`onnxruntime.dll` 推理、上海时区、TLS 根证书、DPAPI 往返、0 字节 `LockFileEx` 锁与只读随机任务查询，不访问学校）
 - 一次性 GitHub-hosted Windows runner 上的无害 `SWUCheckin-CI-*` COM 任务 XML 写入/查询/删除流程，以及受限标准权限下的 Setup 安装、Slint 主窗口响应/关闭/重开、无黑框 `--scheduled` 检查与完整卸载清理
-- 从旧版 Python `v2.4.1` 目录迁移至 Rust `v3.0.0` 目录的原地覆盖/卸载兼容性（验证既有的 `desktop-credentials.dpapi`、`desktop-config.json` 与 `status.json` 完整保留）
+- 从旧安装目录迁移至 Rust 目录的原地覆盖/卸载兼容性（验证既有的 `desktop-credentials.dpapi`、`desktop-config.json` 与 `status.json` 完整保留）
 
 上述 CI 使用构建机上的隔离空配置目录，不是全新 Windows 用户，也不代表所有 Windows 10/11 环境的实机支持。正式全面声明前仍建议人工在没有 Rust/Python 开发环境的干净 Windows 10/11 x64 标准用户虚拟机验证：
 
@@ -100,11 +100,11 @@ Windows x64 桌面版由 MatchAll 维护，项目当前正式版本 **4.0.0**；
 2. OCR/时区/TLS 资源加载成功，中文路径与含空格路径可用
 3. 默认没有已启用的定时任务；先验收只读任务，禁止以真实打卡作为构建测试
 4. 关闭/重开、重复点击、离线、认证失败与取消操作不会误触发提交；界面“关于”中保留 Slint 署名弹窗
-5. 从旧版 `2.4.1` 原地升级后路径与 DPAPI 配置正确保留；卸载只删除 `SWUCheckin-Desktop`、不影响旧任务或其他任务，用户设置默认保留
+5. 原地升级后路径与 DPAPI 配置正确保留；卸载只删除 `SWUCheckin-Desktop`、不影响旧任务或其他任务，用户设置默认保留
 6. 未签名安装包可能触发 SmartScreen/安全软件提示；本项目不建议关闭系统防护或绕过安全警告，发布者应建立可信签名与分发渠道
 
 实现参考：[Slint 文档](https://slint.dev/docs)、[Inno Setup 非管理员安装](https://jrsoftware.org/ishelp/topic_setup_privilegesrequired.htm)。正式下载入口以本仓库 [Releases](https://github.com/campus-tools-swu/campus-tools/releases) 为准。
 
 ## 体积审查
 
-旧版 Python/PyInstaller 安装包（`v2.4.1`）在 Portable ZIP 形态下约 169 MB（Setup artifact 约 312 MB），主要来自 CPython、OpenCV、NumPy、Tcl/Tk 与 ONNX Runtime。切换至 Rust + Slint `1.16.1` 后，Portable ZIP 缩减至约 **19–21 MiB**（已包含完整 `common_old.onnx` + `onnxruntime.dll` + `charset.json` + Slint 原生渲染后端 + 全部许可原文与清单，相比 Python 基线缩减约 88%）。实际大小以对应 tag 发布页的 `ASSET-MANIFEST.json` 为准。
+当前交付物是 Rust + Slint `1.16.1` 原生构建：Portable ZIP 约 **19–21 MiB**，已包含完整 `common_old.onnx` + `onnxruntime.dll` + `charset.json` + Slint 原生渲染后端 + 全部许可原文与清单（早期 Python/PyInstaller 包曾达 169 MB ZIP / 312 MB Setup，只作历史参照）。实际大小以对应 tag 发布页的 `ASSET-MANIFEST.json` 为准。

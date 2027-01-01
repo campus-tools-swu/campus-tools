@@ -26,7 +26,7 @@
 6. 下次启动仍不读取账号。点击“读取已存账号”才请求钥匙串访问；系统可能要求解锁或授权。拒绝或取消时使用固定安全提示，不回退明文；
 7. “清除已存账号…”确认后只删除本应用的钥匙串项，成功后清空窗口账号和内存令牌。删除 `.app` 不会自动删除钥匙串项或本地状态。
 
-所有认证 token（含扫码与导入/Cookie 换取的临时令牌）**仅保存在当前窗口进程 `MemoryTokenStore` 内存**，不写 macOS 文件缓存或钥匙串（窗口关闭即清除）。读取本地状态只读 `~/Library/Application Support/SWUCheckin/status.json`。从旧 Python 预览版升级时，因代码签名 `ad-hoc` CDHash 变化可能触发系统重新询问钥匙串授权。
+所有认证 token（含扫码与导入/Cookie 换取的临时令牌）**仅保存在当前窗口进程 `MemoryTokenStore` 内存**，不写 macOS 文件缓存或钥匙串（窗口关闭即清除）。读取本地状态只读 `~/Library/Application Support/SWUCheckin/status.json`。ad-hoc 签名下每次重新构建都会改变 CDHash，可能触发系统重新询问钥匙串授权。
 
 ## 构建与离线验证
 

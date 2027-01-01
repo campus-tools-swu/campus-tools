@@ -11,6 +11,7 @@
 | `swu-cli-issues.md` | `matchallcode/swu-cli`（AGPL-3.0，代码 → `rust/cli/`） | 1 个 issue（全文 + 评论）、8 个 PR 索引 |
 | `swu-happyrun-issues.md` | `matchallcode/swu-happyrun`（代码 → `py/happyrun/`） | 29 个 issue（全文 + 评论）、96 个 PR 索引 |
 | `swu-happyrun-prs/*.patch` | 同上 | 删除时仍处于 open 的 6 个 PR 的完整 diff |
+| `windows-python.md` | 本仓 `docs/windows.md`（2027-01-01 挪入） | 末代 Python + `uv` 时代的 Windows 脚本部署与迁移说明；`main` 上已无该实现 |
 
 ## 说明
 

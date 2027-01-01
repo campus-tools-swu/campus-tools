@@ -2,7 +2,7 @@
 
 先记录版本/tag 或 commit SHA、平台、运行方式、北京时间、业务状态码、进程退出码和安全 `stage`。不要记录账号值、密码、token、验证码、ticket、完整回调 URL、宿舍地址、坐标或原始 API body。
 
-本文以所在源码 commit 为准。当前 Rust 主线为 **v4.0.0**（v4 瑞数 WAF 适配），Android 为 **2.0.3**，开发者为 MatchAll；报错时同时核对 tag/commit、实际包和签名。下载与平台支持范围见 [v4.0.0](releases/v4.0.0.md)，历史失败与旧版证据按各自发行记录保留。
+本文以所在源码 commit 为准。当前主线为 **v4.0.0**（含 v4 瑞数 WAF 适配），开发者为 MatchAll；报错时同时核对 tag/commit、实际包和签名。下载与平台支持范围见 [v4.0.0](releases/v4.0.0.md)，历史失败与旧版证据按各自发行记录保留。
 
 ## 基础检查顺序
 
@@ -221,7 +221,7 @@ Get-ScheduledTask -TaskName "SWUCheckin-Daily"
 3. 核实期望状态后重新打开应用，触发只读本地查询；不要连续点创建/删除或通过删配置文件伪装关闭
 4. 若仍未知，报告版本、Windows 版本、查询/启停哪个步骤失败和固定错误提示，勿附凭据或完整任务/配置转储
 
-当前离线测试与 Windows CI 覆盖了相应分支，但不能保证所有 Windows 权限、语言、账户或环境都不会误报。部署和验收边界见 [Windows 桌面版](windows-desktop.md) 与 [旧版 Windows CLI](windows.md)。
+当前离线测试与 Windows CI 覆盖了相应分支，但不能保证所有 Windows 权限、语言、账户或环境都不会误报。部署和验收边界见 [Windows 桌面版](windows-desktop.md) 与 [Windows 部署脚本（历史）](archive/windows-python.md)。
 
 ## 安全提交 Issue
 
