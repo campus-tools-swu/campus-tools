@@ -1,8 +1,10 @@
-# SWU 查寝打卡（MatchAll 独立维护版 · `v4.0.0` Rust 原生版）
+# campus-tools · 西南大学校园工具集（MatchAll 独立维护）
 
-[![CI](https://github.com/matchallcode/swu-checkin/actions/workflows/ci.yml/badge.svg)](https://github.com/matchallcode/swu-checkin/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/matchallcode/swu-checkin)](https://github.com/matchallcode/swu-checkin/releases/latest)
-[![License](https://img.shields.io/github/license/matchallcode/swu-checkin)](LICENSE)
+**当前发布的产品是 SWU 查寝打卡（`v4.0.0`，Rust 原生版）。** 同一个仓库还托管教务 / 办事大厅 CLI（`rust/cli/`）与步道乐跑（`py/happyrun/`、`py/runhelper/`）：四个仓库已于 2027-01-01 合并到这里，目录职责、导入来源与「一个 Chrome 套件干多种事」的目标形态见 [仓库布局](docs/repository-layout.md)。
+
+[![CI](https://github.com/campus-tools-swu/campus-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/campus-tools-swu/campus-tools/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/campus-tools-swu/campus-tools)](https://github.com/campus-tools-swu/campus-tools/releases/latest)
+[![License](https://img.shields.io/github/license/campus-tools-swu/campus-tools)](LICENSE)
 
 西南大学钉钉查寝工具，现已正式切换为 **Rust 原生跨平台工作区（`v4.0.0`）**：涵盖独立 Linux/macOS/Windows CLI 与通知器、Slint 原生 Windows 桌面版 / macOS 桌面预览版、Linux systemd timer 与 GitHub Actions 自动调度。全端共用严格 `Fail-Closed` 的认证与签到业务核心，安装包体积相比原 Python 基线缩减 **80%–88%**。
 
@@ -36,7 +38,9 @@
 
 ## 版本与下载
 
-当前源码与最新正式版为 **`v4.0.0 · MatchAll`**，下载见 **[Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest)**，完整变更与修复细节见 **[v4.0.0 发布说明](docs/releases/v4.0.0.md)**、[v3.1.0 发布说明](docs/releases/v3.1.0.md)、[v3.0.1 发布说明](docs/releases/v3.0.1.md) 与 [v3.0.0 发布说明](docs/releases/v3.0.0.md)。末代 Python 实现与历史脚本已归档至分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1)（连同 `rust-v2.4.1-pre.1` 作为历史/回滚归档保留）。
+> 仓库已于 2027-01-01 从 `matchallcode/swu-checkin` transfer 并改名为 `campus-tools-swu/campus-tools`；旧地址与旧 release 资产链接均已 **301** 重定向，21 个历史 release（含最后一个 APK `SWUCheckin-2.0.3-android.apk`，随 v3.1.1 发布）都保留。
+
+当前源码与最新正式版为 **`v4.0.0 · MatchAll`**，下载见 **[Latest Release](https://github.com/campus-tools-swu/campus-tools/releases/latest)**，完整变更与修复细节见 **[v4.0.0 发布说明](docs/releases/v4.0.0.md)**、[v3.1.0 发布说明](docs/releases/v3.1.0.md)、[v3.0.1 发布说明](docs/releases/v3.0.1.md) 与 [v3.0.0 发布说明](docs/releases/v3.0.0.md)。末代 Python 实现与历史脚本已归档至分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v2.4.1)（连同 `rust-v2.4.1-pre.1` 作为历史/回滚归档保留）。
 
 | 平台 | 推荐下载文件名 | 说明 |
 | --- | --- | --- |
@@ -135,10 +139,11 @@ uv lock --check
 - [瑞数 WAF 与 TAC 滑块适配（v4）](docs/ruishu-waf.md)：无头 Chromium 过 TAC 滑块、EMAP 业务请求经页面 jQuery
 - [故障排查](docs/troubleshooting.md) / [安全模型](docs/security.md) / [OAuth 登录发现](docs/oauth-login-discovery.md)
 - [v4.0.0 发布说明](docs/releases/v4.0.0.md) · [v3.1.0 发布说明](docs/releases/v3.1.0.md) · [v3.0.1 发布说明](docs/releases/v3.0.1.md) · [v3.0.0 发布说明](docs/releases/v3.0.0.md) · [v2.4.1（末代 Python）](docs/releases/v2.4.1.md) · [Rust 切换计划](docs/releases/rust-cutover-plan.md) · [跨平台验收清单](docs/releases/rust-acceptance-checklist.md)
+- [状态契约](contracts/README.md)：查寝业务码 / 退出码与乐跑记录状态的唯一来源，改实现必须同步改 `tests/test_contracts.py`
 - [仓库布局（单仓库整合后）](docs/repository-layout.md)：`crates/`、`rust/cli/`、`py/happyrun/`、`py/runhelper/` 的职责、导入来源与「一个 Chrome 套件」目标形态
 - [开发、CI 与发布](docs/development.md) / [贡献指南](CONTRIBUTING.md) / [维护与归属](MAINTAINERS.md)
 
 ## 支持、署名与许可证
 
-- 权威仓库：[matchallcode/swu-checkin](https://github.com/matchallcode/swu-checkin)
-- 版本发布：[GitHub Releases](https://github.com/matchallcode/swu-checkin/releases)
+- 权威仓库：[campus-tools-swu/campus-tools](https://github.com/campus-tools-swu/campus-tools)
+- 版本发布：[GitHub Releases](https://github.com/campus-tools-swu/campus-tools/releases)

@@ -4,7 +4,7 @@
 
 ## 1. 版本与分发边界
 
-当前源码面向 [`v4.0.0`](https://github.com/matchallcode/swu-checkin/releases/tag/v4.0.0)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **4.0.0**（`channel = "stable"`）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具；Android 手动客户端与模拟器通路已于 2027-01-01 弃用（见第 8 节）。见 [v4.0.0 发布说明](releases/v4.0.0.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
+当前源码面向 [`v4.0.0`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v4.0.0)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **4.0.0**（`channel = "stable"`）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具；Android 手动客户端与模拟器通路已于 2027-01-01 弃用（见第 8 节）。见 [v4.0.0 发布说明](releases/v4.0.0.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/campus-tools-swu/campus-tools/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
 
 - `Cargo.toml`、`Cargo.lock`、`pyproject.toml` 与 `uv.lock` 的项目版本同步为 **4.0.0**。
 - Windows 安装器 Publisher、EXE 公司信息与 Slint 窗口，以及 macOS 应用信息均显示 **MatchAll**。
@@ -175,3 +175,23 @@ PR 描述应区分“已通过”“平台跳过”“因环境无法运行”�
 ## 9. macOS Rust 桌面预览验证
 
 [macOS 指南](macos-desktop.md) 说明原生 arm64/x86_64 Slint `1.16.1` CI、Keychain 合成测试、`--self-test` / OCR 检查与未公证预览限制。[`macos-desktop-rust.yml`](../.github/workflows/macos-desktop-rust.yml) 分别在 `macos-15` (`arm64`) 与 `macos-15-intel` (`x86_64`) 运行 `scripts/macos/build-rust.sh`，产出带独立 `SHA256SUMS.txt` 与许可清单的 `SWUCheckin-4.0.0-macos15-<arch>-preview.zip` 及同架构独立 Rust CLI，保留 ad-hoc 签名并注明 `"notarized": false`。
+
+## 10. 单仓库导入项目的 CI 覆盖缺口
+
+2027-01-01 并入的 `rust/cli/`、`py/happyrun/`、`py/runhelper/` 带进了源码与完整历史，但**各自的 `.github/` workflow 有意没有并入**（由本仓库根 `.github/` 统一提供），所以现在的 CI 只覆盖主链：
+
+| 目录 | 自带测试 | 是否在本仓 CI 内 |
+| --- | --- | :---: |
+| 根 `crates/` + `tests/`（查寝打卡） | Rust 工作区 6 crates、pytest 320+ | 是 |
+| `rust/cli/`（教务 CLI，9 crates / 47 个源文件） | 独立 workspace，有自己的 `Cargo.lock` | **否** |
+| `py/happyrun/`（步道乐跑，182 个测试文件） | 自己的 `pyproject.toml` + `uv.lock` + pytest 配置 | **否** |
+| `py/runhelper/`（同学的 run-helper，MIT） | `tests/` 3 个文件 | **否** |
+
+同时这三个目录已加入 `pyproject.toml` 的 `[tool.ruff] extend-exclude`，`pytest` 的 `testpaths = ["tests"]` 也不会收进它们，**为的是不把上游代码顺手格式化、也不让外来测试拖住主链发布**。
+
+因此改这三个目录时有两条硬要求：
+
+1. 自己本地跑一遍它们的测试（CI 不会替你把关）：`cd rust/cli && cargo test --locked`、`uv run --project py/happyrun --group dev pytest -q`、`pip install -r py/runhelper/requirements.txt && pytest py/runhelper/tests`；
+2. 若要长期纳入门禁，给 `ci.yml` 加按 `paths` 触发的独立 job，而不是把它们的测试直接塞进 `linux-quality`（happyrun 有 182 个测试文件，全量并入会让每次提交都变慢）。
+
+`contracts/` 是唯一横跨多块代码的例外：`tests/test_contracts.py` 随主链 pytest 运行，会把 `contracts/*.json` 对齐到 `deploy/ruishu/ruishu.py` 与 `docs/cli-reference.md`，属于**必须每次跑**的防漂移闸门。
