@@ -1,6 +1,6 @@
 # Linux systemd 部署（`v4.0.0` Rust 原生版 + v4 瑞数 WAF 适配）
 
-macOS 手动桌面预览请参见 [macOS 指南](docs/macos-desktop.md)，Android 手动客户端请参见 [Android 指南](docs/android-client.md)；这些前端不使用本文的 systemd timer。  
+macOS 手动桌面预览请参见 [macOS 指南](docs/macos-desktop.md)；这些前端不使用本文的 systemd timer。Android 通路已于 2027-01-01 弃用，历史文档见 [Android 指南](docs/android-client.md)。  
 如果你想直接交给 AI Agent 完成部署、升级与探活，可直接参考 **[AI Agent 辅助部署指南](docs/agent-deployment.md)**。
 
 本文适用于可信的长期在线 Linux 主机（`x86_64` 或 `aarch64`，`GLIBC >= 2.28`）。程序为一次性任务，不需要常驻 Web 服务；systemd timer 在北京时间 21:10、21:29、21:45 调度，后续运行会识别已签到状态。units 设置 `AccuracySec=30s`，不承诺精确到秒；主机关机、网络异常或学校服务不可用仍可能导致漏签。

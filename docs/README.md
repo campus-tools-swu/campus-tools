@@ -1,6 +1,6 @@
 # 文档中心
 
-文档核对日期：2026-12-30。当前最新稳定版为 Rust 原生重写正式版 **[v4.0.0](releases/v4.0.0.md)**（CAS OAuth 直连重定向登录修复与依赖安全更新版；Android **`2.0.3 / versionCode=14`**），此前 [v3.1.0](releases/v3.1.0.md) 为纯协议钉钉扫码与浏览器 Cookie 兜底版、[v3.0.1](releases/v3.0.1.md) 为 CAS Cookie `Expires` 补丁修复版、[v3.0.0](releases/v3.0.0.md) 为首个全端切换版本；末代 Python 源码与文档已归档于分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1)（[发行说明](releases/v2.4.1.md)），此前 Rust 预发布见 [rust-v2.4.1-pre.1](releases/rust-v2.4.1-pre.1.md)。`main` 当前为纯 Rust 原生工作区与轻量 Python CI/发布脚本；历史发行说明保留当时版本和验收范围，不作为新包或生产部署的证明。
+文档核对日期：2026-12-30。当前最新稳定版为 Rust 原生重写正式版 **[v4.0.0](releases/v4.0.0.md)**（CAS OAuth 直连重定向登录修复与依赖安全更新版），此前 [v3.1.0](releases/v3.1.0.md) 为纯协议钉钉扫码与浏览器 Cookie 兜底版、[v3.0.1](releases/v3.0.1.md) 为 CAS Cookie `Expires` 补丁修复版、[v3.0.0](releases/v3.0.0.md) 为首个全端切换版本；末代 Python 源码与文档已归档于分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1)（[发行说明](releases/v2.4.1.md)），此前 Rust 预发布见 [rust-v2.4.1-pre.1](releases/rust-v2.4.1-pre.1.md)。`main` 当前为纯 Rust 原生工作区与轻量 Python CI/发布脚本；历史发行说明保留当时版本和验收范围，不作为新包或生产部署的证明。
 
 ## 用户与部署文档
 
@@ -10,8 +10,7 @@
 - [Windows 桌面版与构建指南](windows-desktop.md)：Slint 中文 GUI、内置钉钉扫码/令牌/Cookie 应急登录、无黑框定时模式、`AppId` 原地升级与验收边界
 - [Windows 免安装版](windows-portable.md)：ZIP 解压运行、DPAPI 数据边界、OCR 资源与任务路径
 - [macOS 桌面预览](macos-desktop.md)：Slint 原生双架构 `.app` + 独立 CLI、内置钉钉扫码/令牌/Cookie 应急登录、可选钥匙串、仅进程内存令牌与未公证限制
-- [Android 手动客户端](android-client.md)：Rust UniFFI 原生桥接、16 KB 对齐、人工验证码、加密保存与单次提交
-- [Android 运行环境验收](android-feasibility.md)：工具链、模拟器、真机、历史与当前证据
+- [Android 手动客户端](android-client.md) 与 [运行环境验收](android-feasibility.md)（**已弃用**，历史实现记录）：Rust UniFFI 原生桥接、16 KB 对齐、模拟器矩阵与人工验证码流程，2027-01-01 起不再构建
 - [Windows 旧脚本指南（已归档）](windows.md)：`v2.4.1` 历史 Python 部署脚本说明（已在 `main` 移除并归档至 `archive/python-v2.4.1`）与向 Rust 桌面版的迁移说明
 - [Linux systemd 部署](../DEPLOYMENT.md)：`v4.0.0` Rust 原生二进制部署、专用用户、timer、Telegram/邮件通知、升级与回滚
 - [瑞数 WAF 与 TAC 滑块适配（v4）](ruishu-waf.md)：Playwright + OpenCV 绕过瑞数 WAF 的 CAS 登录与 EMAP 业务请求、TAC 总时长预算（`SWUDK_TAC_BUDGET`）、`finish()` 状态写入语义、v4 unit 部署与状态通知

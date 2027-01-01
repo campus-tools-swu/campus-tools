@@ -112,7 +112,7 @@ def test_release_channel_is_explicit_and_validated(tmp_path: Path, channel: str)
         assert completed.stdout.strip() == channel
 
 
-def test_stable_release_stays_draft_until_persistent_android_package_is_reviewed():
+def test_stable_release_stays_draft_until_delivery_is_reviewed():
     workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
     publish = _workflow_job(workflow, "publish")
     assert 'if [[ "$RELEASE_CHANNEL" == stable ]]' in publish
@@ -172,10 +172,10 @@ def test_release_workflow_requires_same_source_and_all_native_gates_before_stagi
     workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
     stage = _workflow_job(workflow, "stage-assets", "publish")
 
-    assert "needs: [build-verify, linux-cli, windows, macos, android-verify]" in stage
-    for name in ("rust-cli.yml", "windows-desktop-rust.yml", "macos-desktop-rust.yml", "android-feasibility.yml"):
+    assert "needs: [build-verify, linux-cli, windows, macos]" in stage
+    for name in ("rust-cli.yml", "windows-desktop-rust.yml", "macos-desktop-rust.yml"):
         assert f"uses: ./.github/workflows/{name}" in workflow
-    assert workflow.count("ref: ${{ github.sha }}") == 6
+    assert workflow.count("ref: ${{ github.sha }}") == 5
     assert '--commit "$GITHUB_SHA"' in stage
     assert '--notes "docs/releases/v${PROJECT_VERSION}.md"' in stage
     assert 'test -s "docs/releases/v${project_version}.md"' in workflow

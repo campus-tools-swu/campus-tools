@@ -4,14 +4,14 @@
 
 ## 1. 版本与分发边界
 
-当前源码面向 [`v4.0.0`](https://github.com/matchallcode/swu-checkin/releases/tag/v4.0.0)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **4.0.0**（`channel = "stable"`），Android 客户端为 **2.0.3 / versionCode=14**（UniFFI 原生绑定）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具。见 [v4.0.0 发布说明](releases/v4.0.0.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
+当前源码面向 [`v4.0.0`](https://github.com/matchallcode/swu-checkin/releases/tag/v4.0.0)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **4.0.0**（`channel = "stable"`）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具；Android 手动客户端与模拟器通路已于 2027-01-01 弃用（见第 8 节）。见 [v4.0.0 发布说明](releases/v4.0.0.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
 
-- `Cargo.toml`、`Cargo.lock`、`pyproject.toml` 与 `uv.lock` 的项目版本同步为 **4.0.0**；Android 独立版本为 **2.0.3 / versionCode=14**。
-- Windows 安装器 Publisher、EXE 公司信息与 Slint 窗口，Android 使用说明/清单，以及 macOS 应用信息均显示 **MatchAll**。
-- 原始 LICENSE、第三方许可（含 Slint `LicenseRef-Slint-Royalty-free-2.0`、`ddddocr 1.6.1` MIT、ONNX Runtime `1.23.2`）、仓库地址、应用 ID 和 Android 持久签名不因架构切换而重写。
+- `Cargo.toml`、`Cargo.lock`、`pyproject.toml` 与 `uv.lock` 的项目版本同步为 **4.0.0**。
+- Windows 安装器 Publisher、EXE 公司信息与 Slint 窗口，以及 macOS 应用信息均显示 **MatchAll**。
+- 原始 LICENSE、第三方许可（含 Slint `LicenseRef-Slint-Royalty-free-2.0`、`ddddocr 1.6.1` MIT、ONNX Runtime `1.23.2`）、仓库地址和应用 ID 不因架构切换而重写。
 - Windows 仍未获得 Authenticode 签名，macOS 15 仍为 ad-hoc 签名且未公证（继续标为 preview）；支持边界按平台指南说明。
 
-GitHub Release 资产、临时 Actions artifact 和源码 checkout 是不同交付物。不要用历史资产或旧 commit 的绿色结果证明当前源码可交付；后续版本必须选择新的 tag，协调版本、对应构建和发布门槛。Windows、macOS、Android 与 Linux/Agent 部署边界分别见 [桌面版指南](windows-desktop.md)、[macOS 指南](macos-desktop.md)、[Android 指南](android-client.md) 与 [AI Agent 部署指南](agent-deployment.md)。
+GitHub Release 资产、临时 Actions artifact 和源码 checkout 是不同交付物。不要用历史资产或旧 commit 的绿色结果证明当前源码可交付；后续版本必须选择新的 tag，协调版本、对应构建和发布门槛。Windows、macOS 与 Linux/Agent 部署边界分别见 [桌面版指南](windows-desktop.md)、[macOS 指南](macos-desktop.md) 与 [AI Agent 部署指南](agent-deployment.md)。
 
 ## 2. 代码结构
 
@@ -24,15 +24,13 @@ GitHub Release 资产、临时 Actions artifact 和源码 checkout 是不同交�
 | [`crates/swu-notify`](../crates/swu-notify/) | 独立通知引擎：Bot API Telegram 与 SMTP 发送、原子防重文件标记、只读状态读取 |
 | [`crates/swu-cli`](../crates/swu-cli/) | 原生 CLI：`setup` / `doctor` / `probe` / `run` / `status` / `notify` / `admin set-credentials`（含 `no-ocr` 变体） |
 | [`crates/swu-desktop`](../crates/swu-desktop/) | Windows & macOS 桌面应用：Slint `1.16.1` UI、后台状态控制器、`AboutSlint` 署名弹窗 |
-| [`crates/swu-android-ffi`](../crates/swu-android-ffi/) | Android UniFFI 原生绑定：双 ABI `libswu_android_ffi.so`（16 KB 页对齐），取代 Chaquopy/CPython |
 | [`deploy/`](../deploy/) | Linux systemd units（`deploy/systemd/`）、凭据录入器与 Unix 权限校验 |
 | [`deploy/ruishu/`](../deploy/ruishu/) | v4 瑞数 WAF 适配 `ruishu.py`：无头 Chromium 过 TAC 滑块、EMAP 业务请求经页面 jQuery、状态写 `/var/lib/swu-checkin/status.json` |
 | [`scripts/rust/`](../scripts/rust/)、[`packaging/rust/`](../packaging/rust/) | ONNX Runtime / ddddocr SHA-256 锁定清单、Linux/Cross 构建与 GLIBC/许可核对 |
 | [`scripts/windows/`](../scripts/windows/)、[`packaging/windows/`](../packaging/windows/) | `build-rust.ps1`、Inno Setup `swu-checkin-rust.iss` 与原地升级验证 (`verify-rust-upgrade.ps1`) |
 | [`scripts/macos/`](../scripts/macos/) | `build-rust.sh` 原生 `.app` + CLI 打包与 OCR/许可清单组装 |
-| [`android/`](../android/)、[`scripts/android/`](../scripts/android/) | Compose 客户端、UniFFI Kotlin 绑定、`build-rust-jni.ps1`、`build-signed-preview.ps1` 与精确 APK 验证 |
 | [`scripts/ci/`](../scripts/ci/) | Slint/OCR 边界检查 (`check_slint_boundary.py` / `check_ocr_boundary.py`) |
-| [`scripts/release/`](../scripts/release/)、[`tests/`](../tests/) | `stage_rust_assets.py`（29/34 包暂存）、版本校验与 Rust/Python/Android 测试套件 |
+| [`scripts/release/`](../scripts/release/)、[`tests/`](../tests/) | `stage_rust_assets.py`（29 包暂存）、版本校验与 Rust/Python 测试套件 |
 
 > 历史 Python 实现（`src/swu_checkin/`、旧打包与 CLI 契约对比工具）已从 `main` 移除，保留于 `archive/python-v2.4.1` 分支及 `v2.4.1` tag 供回滚与溯源。
 
@@ -44,10 +42,10 @@ GitHub Release 资产、临时 Actions artifact 和源码 checkout 是不同交�
 
 - 回调只收到当前验证码图片的原始字节；图片由核心在同一个登录 HTTP 会话中获取，回调不接收账号、密码、cookie 或认证 URL
 - 手工/交互前端设置 `retry_on_implausible() == false`：取消（返回 `Ok(None)`）、空值、无效答案、空图片或提供方错误均以 `AuthFailureReason::CaptchaFailed` 立即终止，不提交登录、不回退到 OCR，也不触发外层登录重试
-- 回调在认证调用线程同步执行。前端必须在后台/工作线程调用 `CheckinService` / UniFFI 适配器，并自行管理用户输入超时、取消信号和图片释放
+- 回调在认证调用线程同步执行。前端必须在后台/工作线程调用 `CheckinService`，并自行管理用户输入超时、取消信号和图片释放
 - 仅服务端明确拒绝验证码才重新获取图片并提示，仍使用原登录会话和服务端发现的表单，最多提交 3 次。网络错误、账号密码拒绝、无 ticket 或不可信跳转不会在此循环中重新提示
 - 回调不改变可信 HTTPS 主机、跳转、state、ticket、响应结构或正式签到权限边界。图片和答案不得写入日志、磁盘或诊断报告
-- CLI 与桌面端在默认构建启用 `swu-ocr` 实现自动识别；Android 客户端通过 `crates/swu-android-ffi` 接入共享流程，依赖 `crates/swu-core`（无 `swu-ocr` / `ort` / `slint`），并在客户端内部自行负责 UI、Keystore 存储与生命周期控制
+- CLI 与桌面端在默认构建启用 `swu-ocr` 实现自动识别
 
 ## 3. 本地开发与离线业务检查
 
@@ -93,12 +91,11 @@ cargo run --locked -p swu-cli -- status --help
 PowerShell 5.1 / 7 语法与签名保管 ACL 检查：
 
 ```powershell
-foreach ($path in Get-ChildItem -LiteralPath scripts\windows,scripts\android -Filter *.ps1 -File) {
+foreach ($path in Get-ChildItem -LiteralPath scripts\windows -Filter *.ps1 -File) {
   $tokens = $null; $errors = $null
   [void][Management.Automation.Language.Parser]::ParseFile($path.FullName, [ref]$tokens, [ref]$errors)
   if ($errors.Count -ne 0) { throw "PowerShell syntax error in $($path.FullName)" }
 }
-.\tests\windows\test_android_signing.ps1
 uv run --locked pytest -q .\tests\test_actions_workflow.py
 cargo test --locked -p swu-platform
 ```
@@ -136,10 +133,10 @@ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
 | `preview-quality`（仅图片路径） | 预览验证器的接受/拒绝用例，以及实际像素和颜色配置无损检查 |
 | `linux-quality`（Ubuntu 24.04） | 全部 `pytest`、Ruff lint/format、`mypy`、`uv lock --check`、actionlint、`deploy/systemd` 单元校验、真实 Unix DAC 权限验证 |
 | `rust-quality`（Ubuntu 24.04 + Windows） | Rust fmt、clippy `-D warnings`、workspace 全部 unit/integration/contract 测试、Slint/OCR 边界检查、cargo-deny 许可/安全审计与 MSRV `1.89.0` 编译验证 |
-| `windows-quality`（windows-latest） | PowerShell 5.1/7 语法检查、Android 签名保管 ACL 检查与 Git for Windows Bash 的 Actions 分支回归 (`tests/test_actions_workflow.py`) |
+| `windows-quality`（windows-latest） | PowerShell 5.1/7 语法检查与 Git for Windows Bash 的 Actions 分支回归 (`tests/test_actions_workflow.py`) |
 | `quality` | `always()` 汇总；要求 `changes` 成功，图片路径要求 `preview-quality` 成功，常规路径要求 `linux-quality`、`rust-quality`、`windows-quality` 全部成功 |
 
-`quality` **不包含** 各平台原生桌面、Android 或 Release 打包资产的完整构建 job。是否触发原生平台预检由 `release.yml` 与 `release-rust-preflight.yml` 的路径规则统一调度。
+`quality` **不包含** 各平台原生桌面或 Release 打包资产的完整构建 job。是否触发原生平台预检由 `release.yml` 与 `release-rust-preflight.yml` 的路径规则统一调度。
 
 ## 5. Rust 与多平台协同 Release（`v3.0.0+`）
 
@@ -150,12 +147,10 @@ go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
    - [`rust-cli.yml`](../.github/workflows/rust-cli.yml)：Linux `x86_64` & `aarch64` 的 `with-ocr` / `no-ocr` tarball（`GLIBC_<=2.28` 验证 + CLI/notify 契约测试）
    - [`windows-desktop-rust.yml`](../.github/workflows/windows-desktop-rust.yml)：Windows x64 安装包、Portable ZIP、隔离目录 `--self-test` 冒烟与 `BUILD-INFO.json` / `LICENSE-INVENTORY.json` 核验
    - [`macos-desktop-rust.yml`](../.github/workflows/macos-desktop-rust.yml)：macOS 15 `arm64` & `x86_64` 原生 `.app` + CLI 打包、`macos_keychain_ci_smoke` 与 OCR 离线检查
-   - [`android-feasibility.yml`](../.github/workflows/android-feasibility.yml)：Android UniFFI 双 ABI 16 KB 对齐编译与 API 24/35(4K/16K) 模拟器验收（产出测试用 `.feasibility` debug 包，不对外发布）
 3. **统一暂存（`stage-assets`）**：运行 [`stage_rust_assets.py`](../scripts/release/stage_rust_assets.py)（含 `--notes docs/releases/v<version>.md`），校验全部分发包的内部版本、来源 commit、ORT/OCR 清单、Slint 与第三方许可原文哈希、`GLIBC` 门禁，拒绝 `dirty` 源码后，将 **29 个文件**（10 个平台归档 + 相应元信息/许可清单 + `ASSET-MANIFEST.json` + `RELEASE-NOTES.md` + 统一 `SHA256SUMS.txt`）上传为 `release-staged-<SHA>`。
-4. **草稿创建与持久 Android 签名并入（`publish`）**：
-   - tag 触发时自动下载暂存包、复核 SHA256 与清单数量后创建 GitHub **Draft Release**（`prerelease` 除外）。
-   - 维护者在干净的对应 tag commit（`main` HEAD）本地运行 `scripts/android/build-signed-preview.ps1`，以受限离机持久 RSA-4096 PKCS12 证书签出 `SWUCheckin-<android_version>-android.apk` 并通过 `verify_signed_apk.py`。
-   - 将持久签名 APK、公开证书、验证报告、构建元数据与许可清单共 5 个 Android 文件追加到 Draft Release，并更新同步排序后的 `SHA256SUMS.txt`（共 **34 个资产**），全部核对无误后取消 Draft 并设为 **Latest Release**。
+4. **草稿创建（`publish`）**：
+   - tag 触发时自动下载暂存包、复核 SHA256 与清单数量后创建 GitHub **Draft Release**（`prerelease` 除外），全部核对无误后取消 Draft 并设为 **Latest Release**。
+   - 弃用 Android 前还需维护者本机以离机持久 RSA-4096 PKCS12 证书签出 APK、追加 5 个 Android 文件并重排 `SHA256SUMS.txt`（共 34 个资产）；现在这一步随 `scripts/android/` 一起退役。
 
 ## 6. Windows Rust Desktop 构建与验收
 
@@ -171,13 +166,11 @@ PR 描述应区分“已通过”“平台跳过”“因环境无法运行”�
 
 文档改动至少检查仓库内相对链接、命令与当前参数、稳定 tag/`main` 的差异、只读/正式模式说明以及敏感示例。跨平台安装、任务注册、卸载、权限或发布流程改动应执行对应平台验证，并保留安全失败路径测试；不要只测成功路径。
 
-## 8. Android 手动客户端验证（UniFFI）
+## 8. Android 手动客户端（已弃用）
 
-自 **2.0.0 / versionCode=11**（当前已升级至 **`2.0.3 / versionCode=14`**）起，Android 客户端（包名保持 `io.github.maximorabyte.swucheckin`）由原 Chaquopy + Python 3.13 全面切换至 **Rust `crates/swu-android-ffi` + UniFFI 原生绑定**：
+2027-01-01 起本仓库不再构建或交付 Android 客户端：`android/`、`scripts/android/`、`packaging/android/` 与 `crates/swu-android-ffi` 已移除，`android-feasibility.yml` 连同 API 24/35 (4K/16K) 模拟器矩阵与仪器测试一起退役；`stage-assets` 不再等待 Android 门禁，发布资产从 34 个回到 **29 个**。
 
-- 保留既有 Jetpack Compose 单账号界面、人工图形验证码、`SecureAccountStore`（AndroidKeyStore AES-256-GCM）、查询/只读诊断和确认后的单次签到，**不提供 OCR、GPS 采集或后台自动签到**。
-- 双 ABI（`arm64-v8a` / `x86_64`）编译均强制携带 `-Wl,-z,max-page-size=16384`，确保 16 KB 页大小设备兼容，并彻底移除 CPython/Chaquopy。
-- [`android-feasibility.yml`](../.github/workflows/android-feasibility.yml) 在 API 24 (4 KB)、API 35 (4 KB) 与 API 35 (16 KB) 模拟器执行 debug `.feasibility` 构建与仪器测试；正式发布包由维护者本机 [`scripts/android/build-signed-preview.ps1`](../scripts/android/build-signed-preview.ps1) 生成并通过 `verify_signed_apk.py` 校验包名、`versionName=2.0.3`、`versionCode=14`、非 debuggable、持久证书指纹（`77ad72b4...`）、全部第三方许可与 16 KB ELF/ZIP 对齐。详情见 [Android 指南](android-client.md)。
+历史上（`2.0.0 / versionCode=11` 起，最后为 `2.0.3 / versionCode=14`）Android 客户端由 Chaquopy + Python 3.13 切换为 Rust UniFFI 双 ABI（`arm64-v8a` / `x86_64`，强制 `-Wl,-z,max-page-size=16384`），保留 Jetpack Compose 单账号界面、人工图形验证码与 `SecureAccountStore`（AndroidKeyStore AES-256-GCM），不提供 OCR、GPS 采集或后台自动签到。`v4.0.0` 及更早发布页里的 `SWUCheckin-2.0.3-android.apk` 仍可下载继续使用；行为与验收记录见 [Android 指南](android-client.md) 与 [运行环境验收](android-feasibility.md)。
 
 ## 9. macOS Rust 桌面预览验证
 

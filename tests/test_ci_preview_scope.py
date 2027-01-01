@@ -59,9 +59,9 @@ def test_other_changes_keep_full_quality_checks(repository, case):
     if case == "mixed":
         Path("src/code.py").write_text("changed", encoding="utf-8")
     elif case == "renamed":
-        os.replace("src/code.py", "android/artwork/new.png")
+        os.replace("src/code.py", "src/new.png")
     elif case == "new":
-        Path("android/artwork/new.png").write_text("new", encoding="utf-8")
+        Path("src/new.png").write_text("new", encoding="utf-8")
     elif case == "deleted":
         path.unlink()
     elif case == "wrong-id":
