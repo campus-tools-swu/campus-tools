@@ -551,6 +551,42 @@ def test_offset_ladder_shifts_each_submission_in_turns() -> None:
     assert _drive_do_tac(module, srcs, attempts=2) == [100.0, 100.0]
 
 
+def test_every_embedded_js_snippet_parses() -> None:
+    """每个 JS_* 常量都得能被 node 解析。
+
+    2027-01-02 的教训：往 JS_SNAP_REPORT 里加两个字段时多写了一个逗号，Python 侧一切正常
+    （那只是一段字符串），但 `pg.evaluate` 每次抛语法错误、被 `except` 吞掉，结果线上日志里
+    的 `sdk=` 静默消失了一整轮。JS 语法只有 JS 引擎说了算，所以直接让 node 过一遍。
+    """
+    import json
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("没有 node，跳过内嵌 JS 的语法检查")
+    module = _load_adapter()
+    snippets = {
+        name: value for name, value in vars(module).items() if name.startswith("JS_") and isinstance(value, str)
+    }
+    assert len(snippets) >= 8, f"没抓到内嵌 JS 常量：{sorted(snippets)}"
+    script = (
+        "const items = JSON.parse(process.argv[1]); let bad = [];"
+        "for (const [name, src] of items) {"
+        "  try { new Function('return ' + src); } catch (e) { bad.push(name + ': ' + e.message); }"
+        "}"
+        "console.log(bad.join('\\n'));"
+    )
+    out = subprocess.run(  # noqa: S603
+        [node, "-e", script, json.dumps(sorted(snippets.items()))],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert not out.stdout.strip(), "内嵌 JS 语法错误：\n" + out.stdout.strip()
+
+
 def test_a_missing_submission_is_forced_through_the_sdk_callback() -> None:
     """拖完一个请求都没发时，我们自己调 SDK 的 endCallback 补交，而不是白等一轮。
 
@@ -582,7 +618,7 @@ def test_a_missing_submission_is_forced_through_the_sdk_callback() -> None:
 
     def evaluate(script, arg=None):
         seen.append(script)
-        return "forced" if "endCallback" in script else real(script, arg)
+        return "forced" if "c.endCallback(" in script else real(script, arg)
 
     page.evaluate = evaluate
     assert module.do_tac(page) is True, "补交拿到 200 就该算过，不能继续下一轮"
