@@ -1,0 +1,121 @@
+{
+  "name": "checkin-status",
+  "version": 1,
+  "updated": "2027-01-01",
+  "purpose": "查寝打卡业务状态码的唯一契约：Rust CLI、v4 瑞数浏览器通路、纯 HTTP 主线与通知器必须一致。",
+  "status_file": {
+    "path": "/var/lib/swu-checkin/status.json",
+    "mode": "0640",
+    "shared_by": ["rust-cli", "v4-browser-adapter", "http-mainline", "notifier"],
+    "note": "同一台机器上三种实现共用一个状态文件与 checkin.lock；同时启用只会重复登录，不会重复提交。"
+  },
+  "codes": [
+    {
+      "code": 0,
+      "status": "no_task",
+      "message": "今日无签到记录",
+      "exit_code": { "run": 1, "probe": 0 },
+      "terminal_normal": false,
+      "retry_next_slot": true,
+      "resubmit_allowed": true
+    },
+    {
+      "code": 1,
+      "status": "success",
+      "message": "签到成功",
+      "exit_code": { "run": 0, "probe": null },
+      "terminal_normal": true,
+      "retry_next_slot": false,
+      "resubmit_allowed": false,
+      "evidence": "必须回读 QD_INFO.HAS_QD == \"1\" 才能报成功；接口返回成功不算。"
+    },
+    {
+      "code": 2,
+      "status": "already_checked_in",
+      "message": "已签到",
+      "exit_code": { "run": 0, "probe": 0 },
+      "terminal_normal": true,
+      "retry_next_slot": false,
+      "resubmit_allowed": false
+    },
+    {
+      "code": 3,
+      "status": "login_failed",
+      "message": "登录失败",
+      "exit_code": { "run": 1, "probe": 1 },
+      "terminal_normal": false,
+      "retry_next_slot": true,
+      "resubmit_allowed": true,
+      "note": "凭据被拒与验证码最终失败映射到这里；连续失败需要人工介入。"
+    },
+    {
+      "code": 4,
+      "status": "data_error",
+      "message": "网络错误或数据异常",
+      "exit_code": { "run": 1, "probe": 1 },
+      "terminal_normal": false,
+      "retry_next_slot": true,
+      "resubmit_allowed": true,
+      "note": "包含 WAF/协议瞬时故障；单次出现不应立刻人工介入，由后续时点重试。"
+    },
+    {
+      "code": 5,
+      "status": "on_leave",
+      "message": "请假期间无需签到",
+      "exit_code": { "run": 0, "probe": 0 },
+      "terminal_normal": true,
+      "retry_next_slot": false,
+      "resubmit_allowed": false
+    },
+    {
+      "code": 6,
+      "status": "probe_pending",
+      "message": "检测到待签到任务（未提交）",
+      "exit_code": { "run": null, "probe": 0 },
+      "terminal_normal": false,
+      "retry_next_slot": false,
+      "resubmit_allowed": true,
+      "note": "只读 probe 专用；正式 run 不产生。"
+    }
+  ],
+  "normal_sets": {
+    "run": [1, 2, 5],
+    "probe": [0, 2, 5, 6]
+  },
+  "special_cases": {
+    "accepted_unconfirmed": {
+      "code": 4,
+      "message": "提交已受理，待平台确认",
+      "resubmit_allowed": false,
+      "action": "recheck_next_slot",
+      "why": "学校写入有延迟，提交后 HAS_QD 可能短暂仍为 \"0\"。若按普通失败立刻重提交，会撞上「不可重复打卡」（#E101080000000）并把成功的一天报成异常。"
+    },
+    "lock_contention": {
+      "exit_code": 0,
+      "stdout_empty": true,
+      "business_code": null,
+      "stderr": "已有签到任务正在运行，本次跳过。",
+      "note": "本地短路：不读凭据、不访问学校、不写状态，因此不能当作业务终态。"
+    }
+  },
+  "consumers": [
+    {
+      "name": "github-actions",
+      "rule": "退出码必须为 0 且业务码属于 run 正常集（1/2/5）；成功 JSON 配非零退出码仍是失败。"
+    },
+    {
+      "name": "systemd-timer",
+      "rule": "非 0 退出交下一个时点重试；当天出现 run 正常集终态后跳过守卫直接短路。"
+    },
+    {
+      "name": "notifier",
+      "rule": "只按业务码 + 固定 message 组织当日结论，不得从日志文本推断状态。"
+    }
+  ],
+  "in_sync_with": {
+    "python_adapter": "deploy/ruishu/ruishu.py",
+    "http_mainline": "deploy/xgdt/checkin_http.py",
+    "rust_core": "crates/swu-core/src/status.rs",
+    "docs": "docs/cli-reference.md#状态码与进程退出码"
+  }
+}
