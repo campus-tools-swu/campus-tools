@@ -208,7 +208,7 @@ def find_hole_template(bg_src: str, piece_src: str) -> tuple[float, float, float
     import cv2
     import numpy as np
 
-    def decode(src: str):
+    def decode(src: str, keep_alpha: bool = False):
         # 只吃 data: URL：https 图标也会被 split(",") 切出一段垃圾再被宽容的 b64decode
         # 混过去，最后由 imdecode 抛异常——异常曾经把「选错了图」伪装成「图读不出来」，
         # 于是 tm=None 挂了 15 次也没人看得见原因（2027-01-02）。
@@ -217,18 +217,32 @@ def find_hole_template(bg_src: str, piece_src: str) -> tuple[float, float, float
             return None
         try:
             raw = base64.b64decode(rest)
-            return cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+            flag = cv2.IMREAD_UNCHANGED if keep_alpha else cv2.IMREAD_COLOR
+            return cv2.imdecode(np.frombuffer(raw, np.uint8), flag)
         except Exception:
             return None
 
     bg = decode(bg_src) if isinstance(bg_src, str) else None
-    piece = decode(piece_src) if isinstance(piece_src, str) else None
+    piece = decode(piece_src, keep_alpha=True) if isinstance(piece_src, str) else None
     if bg is None or piece is None:
+        log("tm=None: 解码失败（背景或小图）")
         return None
+    # tianai 的 templateImage 常见形态是「与背景同高的透明画布上摆一块拼图」，直接当
+    # 模板会被下面那道「模板不得大于背景」的守卫拒掉；按 alpha 包围盒裁出拼图本体。
+    if piece.ndim == 3 and piece.shape[2] == 4:
+        alpha = piece[..., 3]
+        ys, xs = np.where(alpha > 8)
+        if xs.size > 8 and ys.size > 8:
+            piece = piece[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1, :3]
+        else:
+            piece = piece[..., :3]
+    if piece.ndim == 2:
+        piece = cv2.cvtColor(piece, cv2.COLOR_GRAY2BGR)
     bg_edge = cv2.Canny(cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY), 100, 200)
     piece_edge = cv2.Canny(cv2.cvtColor(piece, cv2.COLOR_BGR2GRAY), 100, 200)
     ph, pw = piece_edge.shape[:2]
     if ph < 8 or pw < 8 or ph >= bg_edge.shape[0] or pw >= bg_edge.shape[1]:
+        log(f"tm=None: 小图 {pw}x{ph} 对背景 {bg_edge.shape[1]}x{bg_edge.shape[0]} 不可用")
         return None
     res = cv2.matchTemplate(bg_edge, piece_edge, cv2.TM_CCOEFF_NORMED)
     _min_val, max_val, _min_loc, max_loc = cv2.minMaxLoc(res)
