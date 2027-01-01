@@ -29,7 +29,7 @@
 | `getKqInfo.do` | `{"code":"0","msg":"成功","data":{…}}`；`data` 含 `CONFIG_INFO`（`DKKSSJ`/`DKJSSJ`/`IN_TIME`/`TXSJ`）、`DD_LIST`（`DDDM`/`QDDD`/`JDZB`/`WDZB`/`YXFW`）、`QD_INFO`（`HAS_QD`/`DKRQ`/`DKSJ`） |
 | `addKqInfo.do` | `data={"DDDM":…,"QDDZ":…,"JDZB":…,"WDZB":…}`，取值来自 `DD_LIST[0]`；列表里地址字段叫 `QDDD`，提交时写成 `QDDZ` |
 | 成功判定 | `code == "0"` **且**复查 `getKqInfo` 读到 `HAS_QD == "1"`，才记 `1`（签到成功）。复查按**记录**轮询（最多 3 次、间隔 3 秒）：提交被受理后 `HAS_QD` 可能晚一拍才翻成 `1`，只等「响应能解析」会把这种延迟误判成失败（查询用的 `get_kq_info` 等的才是 `json_ok`） |
-| 受理但未确认 | 提交返回 `code == "0"` 而复查仍未见记录 → 记 `4`、消息 `提交已受理，待平台确认`，交给后续时点重查：既不当成功，也不把平台延迟坐实成「今晚失败」 |
+| 受理但未确认 | 提交返回 `code == "0"` 而复查仍未见记录 → 记 `4`（`网络错误或数据异常`，细节 `提交已受理，待平台确认` 只进 journal），交给后续时点重查：既不当成功，也不把平台延迟坐实成「今晚失败」 |
 | 今日已签到 | 查询即 `HAS_QD == "1"`，或提交被拒 `code="#E101080000000"`（msg 含「不可重复打卡」）→ 记 `2` |
 | 时段 | `21:00–23:30`；`IN_TIME` 带缓冲（截止后短时间内实测仍为 `1`），故只作前置拦截，不当权威 |
 | 已退役接口 | 旧网关 `cqtj/getTransitionByToday` 恒返回空 `records`，Rust 核心 `probe` 走的是它，其“今日无签到记录”不代表学工平台结论 |
@@ -97,6 +97,9 @@ unit 要点：专用 `swu-checkin` 用户、`ProtectSystem=strict`、`ProtectHom
 - **单写者**：状态写入前对 `checkin.lock` 取 `flock`，已有写者时记 `ProbePending`（6）退出，不并发写同一文件；
 - **白名单日志**：日志只输出阶段、非敏感状态与耗时，不打印账号、密码、token、坐标或原始业务 body。
 
+> [!IMPORTANT]
+> `status.json` 的 `message` **必须是 `contracts/checkin-status-v1.json` 里的规范消息**：Rust 的 `parse_run_status` 逐字比对 `message == CheckinStatus::message()`，一条对不上就**整份文件读不出来**。2027-01-01 就是这样——文件里写着 `滑块校验失败`，通知器于是报「没有读取到今天的任务结果」，而那天 21:51 其实已经签到成功。细节串改由 journal 承载（`status detail: …`）。
+
 退出码与状态写入：所有终态统一经 `finish(code, message, rc)` —— 先写 `status.json` 再返回进程退出码；`record_status` 失败（磁盘满、权限不足等）时 `finish` 返回 `1`，使 systemd 的 `Result` / `ExecMainStatus` 能反映“状态未写入”的失败，避免当天记录陈旧却显示成功。TAC 总时长预算 `SWUDK_TAC_BUDGET`（默认 240 秒）限制 `do_tac`，耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败）退出，交给后续时点重试；`今日已打卡`（2）与 `不在打卡时段`（0）都返回退出码 0，不把正常情形标成 unit 失败。
 
 实跑参考（2027-01-01 00:02，aarch64 主服务器）：滑块第 8 张图通过（`code=200`，用时约 50 秒）→ 落地学工应用页；随后首个 `getKqInfo` 撞上 `http=0`（CAS 跳转后页面尚未落稳），因此本改动给查询加了「等待 + 必要时重进应用」最多三次。对照此前的 `getKqInfo ok len=2262`：那只是 HTML 外壳的长度，与平台是否记录无关，判断一律以 `code` 与 `HAS_QD` 为准。
@@ -109,7 +112,7 @@ unit 要点：专用 `swu-checkin` 用户、`ProtectSystem=strict`、`ProtectHom
 
 ## 已知边界
 
-- TAC 滑块识别基于图像特征，成功率受背景与光照影响；`SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图未通过会记 `4`（滑块校验失败），由后续时点重试。
+- TAC 滑块识别基于图像特征，成功率受背景与光照影响；`SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图未通过会记 `4`（journal 里消息 `滑块校验失败`），由后续时点重试。
 - 瑞数签名机制或页面 DOM 变化时，需同步更新 `ruishu.py`；业务接口路径以本节「接口契约」为准，学校改版后先只读探测 `getKqInfo` 再改提交。
 - 本方案依赖本地 Chromium，资源占用高于纯 Rust CLI（一轮约 50 秒、峰值 337 MB）；单机运行即可，不需要并发多开。
 - 更彻底的方案已经落地为[纯 HTTP 主线](http-mainline.md)：登录直接走 `idm` 图形码 + `strEnc`，瑞数 412 由纯算求解，浏览器与滑块都不再参与（一轮 3.8 秒、峰值 78 MB）。本页的浏览器通路由此退为**兜底**——两条通路共用状态文件、`checkin.lock` 与退出码，timer 二选一启用。

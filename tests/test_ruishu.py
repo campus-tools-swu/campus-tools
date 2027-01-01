@@ -80,7 +80,8 @@ def test_record_status_keeps_same_day_attempts_and_caps_at_ten(
         module.record_status(module.SUCCESS if i % 2 == 0 else module.LOGIN_FAILED, f"m{i}")
     payload = json.loads(status.read_text(encoding="utf-8"))
     assert len(payload["attempts"]) == 10
-    assert payload["attempts"][-1]["message"] == "m11"
+    # 契约消息，不是传进来的细节串（细节只进 journal）
+    assert payload["attempts"][-1]["message"] == module.CANONICAL_MESSAGE[module.LOGIN_FAILED]
     assert payload["successful"] is True
 
 
@@ -660,3 +661,68 @@ def test_do_tac_uses_the_template_when_the_mask_finds_nothing() -> None:
 def test_do_tac_still_reloads_when_neither_estimate_reads_the_picture() -> None:
     module = _load_adapter()
     assert _drive_estimate(module, None, mask_result=None, attempts=3) == []
+
+
+def _contract_messages() -> dict[int, str]:
+    contract = json.loads((REPO / "contracts" / "checkin-status-v1.json").read_text(encoding="utf-8"))
+    return {int(c["code"]): c["message"] for c in contract["codes"]}
+
+
+def test_canonical_message_table_matches_the_contract() -> None:
+    """`CANONICAL_MESSAGE` 不许自己漂：它是从 `contracts/checkin-status-v1.json` 抄来的。"""
+    module = _load_adapter()
+    assert module.CANONICAL_MESSAGE == _contract_messages()
+
+
+def test_status_file_survives_the_notifier_strict_parser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """复刻 `parse_run_status` 的严格判定：一条非规范消息会让**整份文件**读不出来。
+
+    2027-01-01 的实际故障：status.json 里写着 `滑块校验失败`（契约要求
+    `网络错误或数据异常`），通知器于是报「没有读取到今天的任务结果」，
+    而那天 21:51 其实已经签到成功。
+    """
+    module = _load_adapter()
+    messages = _contract_messages()
+    status = tmp_path / "status.json"
+    monkeypatch.setenv("SWUDK_STATUS_FILE", str(status))
+    for code, detail in (
+        (module.DATA_ERROR, "滑块校验失败"),
+        (module.NO_TASK, "不在打卡时段"),
+        (module.SUCCESS, "签到成功"),
+    ):
+        module.record_status(code, detail)
+
+    payload = json.loads(status.read_text(encoding="utf-8"))
+    assert sorted(payload) == ["attempts", "date", "successful"], "顶层必须正好三个键"
+    rows = payload["attempts"]
+    assert rows and len(rows) <= 10
+    for row in rows:
+        assert sorted(row) == ["at", "code", "message"], "每行必须正好三个键"
+        assert row["message"] == messages[int(row["code"])], f"{row} 的消息不是契约规范值"
+    any_success = any(int(r["code"]) in (1, 2, 5) for r in rows)
+    assert payload["successful"] is any_success, "成功标记必须与 attempts 一致"
+
+
+def test_record_status_repairs_legacy_detail_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """旧文件里残留的细节串要能被改写，否则修好代码也读不出今天的结果。"""
+    module = _load_adapter()
+    status = tmp_path / "status.json"
+    monkeypatch.setenv("SWUDK_STATUS_FILE", str(status))
+    today = datetime.now(module.TZ).strftime("%Y-%m-%d")
+    status.write_text(
+        json.dumps(
+            {
+                "date": today,
+                "successful": False,
+                "attempts": [
+                    {"at": f"{today}T21:30:12+08:00", "code": 4, "message": "滑块校验失败", "extra": 1},
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    module.record_status(module.SUCCESS, "签到成功")
+    rows = json.loads(status.read_text(encoding="utf-8"))["attempts"]
+    assert [r["message"] for r in rows] == ["网络错误或数据异常", "签到成功"]
+    assert all(sorted(r) == ["at", "code", "message"] for r in rows), "多余的键也要一并抹掉"

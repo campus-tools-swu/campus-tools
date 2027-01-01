@@ -238,7 +238,7 @@ sudo systemctl enable --now <原来在用的 timer>
 
 学校门户改用瑞数 WAF 后，纯 `requests` 客户端会被拦；v4 适配器改用本机 Chromium 在无头模式完成 CAS 登录（含 TAC 滑块）并进入学工（`ehallxgdt`）应用页，业务请求在页面上下文内以 **POST `data=<json>`** 提交到 `MobileJrqdController`（自动带瑞数签名）。v4 是**当前生产在用**的签到线：`swu-checkin-v4.service` 取代 `swu-checkin.service` 成为正式入口（纯 HTTP 主线为备选，不启用时不要同时挂 timer），状态仍写同一 `/var/lib/swu-checkin/status.json`（`0640`），通知器无需改动。
 
-适配器只有在响应是 JSON 且 `code == "0"`、并复查 `QD_INFO.HAS_QD == "1"` 之后才记「签到成功」，`今日已打卡` 记 `2`、`不在打卡时段` 记 `0`（两者退出码均为 0）。定时为 `21:10 / 21:29 / 21:45 / 22:30 / 23:00`（Asia/Shanghai，学校窗口 21:00–23:30），当天已记成功终态后后续时点自动跳过；通知移到 `23:35` 汇总当日结论。接口契约与滑块实测见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
+适配器只有在响应是 JSON 且 `code == "0"`、并复查 `QD_INFO.HAS_QD == "1"` 之后才记「签到成功」，查询即已签到记 `2`（`已签到`）、不在打卡时段记 `0`（`今日无签到记录`），两者退出码均为 0；`status.json` 里只写这些**规范消息**，「滑块校验失败」这类细节只进 journal。定时为 `21:10 / 21:29 / 21:45 / 22:30 / 23:00`（Asia/Shanghai，学校窗口 21:00–23:30），当天已记成功终态后后续时点自动跳过；通知移到 `23:35` 汇总当日结论。接口契约与滑块实测见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 
 验收与安全契约（v4 适配器内置）：
 

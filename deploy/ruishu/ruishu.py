@@ -399,6 +399,40 @@ def do_tac(pg) -> bool:
 MAX_ATTEMPTS = 10
 
 
+# contracts/checkin-status-v1.json 规定每个状态码在 status.json 里必须写它的**规范消息**。
+# Rust 侧 parse_run_status 逐字比对（message == CheckinStatus::message()），一条对不上
+# 就整份文件读不出来：2027-01-01 通知器因此报「没有读取到今天的任务结果」，而那天 21:51
+# 其实已经签到成功 —— 我们写的是 `滑块校验失败` 而不是 `网络错误或数据异常`。
+CANONICAL_MESSAGE: dict[int, str] = {
+    NO_TASK: "今日无签到记录",
+    SUCCESS: "签到成功",
+    ALREADY_CHECKED_IN: "已签到",
+    LOGIN_FAILED: "登录失败",
+    DATA_ERROR: "网络错误或数据异常",
+    ON_LEAVE: "请假期间无需签到",
+    PROBE_PENDING: "检测到待签到任务（未提交）",
+}
+
+
+def status_row(row: dict) -> dict:
+    """Rebuild one attempt with exactly the three contract keys and a canonical message.
+
+    ``parse_run_status`` rejects the whole file unless every row carries exactly
+    ``at`` / ``code`` / ``message`` and the message matches its code verbatim, so a
+    helpful detail string is worse than no detail string: it blinds the notifier and
+    the Rust reader for the rest of the day.  Details belong in the journal.
+    """
+    try:
+        code = int(row.get("code"))
+    except (TypeError, ValueError):
+        code = DATA_ERROR
+    return {
+        "at": row.get("at") or datetime.now(TZ).isoformat(),
+        "code": code,
+        "message": CANONICAL_MESSAGE.get(code, str(row.get("message") or "")),
+    }
+
+
 def record_status(code: int, message: str) -> bool:
     """Append one attempt to the day's status record and return True on success.
 
@@ -409,15 +443,15 @@ def record_status(code: int, message: str) -> bool:
     """
     status_file = os.environ.get("SWUDK_STATUS_FILE", "/var/lib/swu-checkin/status.json")
     today = datetime.now(TZ).strftime("%Y-%m-%d")
-    payload: dict = {
-        "date": today,
-        "attempts": [{"at": datetime.now(TZ).isoformat(), "code": code, "message": message}],
-    }
+    row = status_row({"at": datetime.now(TZ).isoformat(), "code": code, "message": message})
+    payload: dict = {"date": today, "attempts": [row]}
     try:
         with open(status_file, encoding="utf-8") as f:
             old = json.load(f)
         if isinstance(old, dict) and old.get("date") == today and isinstance(old.get("attempts"), list):
-            payload["attempts"] = (old["attempts"] + payload["attempts"])[-MAX_ATTEMPTS:]
+            # 旧行也重建一遍：文件里只要残留一条非规范消息，读取方就一直看不见今天的结果。
+            carried = [status_row(r) for r in old["attempts"] if isinstance(r, dict)]
+            payload["attempts"] = (carried + [row])[-MAX_ATTEMPTS:]
     except Exception:
         pass
     payload["successful"] = any(a.get("code") in (SUCCESS, ALREADY_CHECKED_IN, ON_LEAVE) for a in payload["attempts"])
@@ -427,6 +461,9 @@ def record_status(code: int, message: str) -> bool:
             json.dump(payload, f, ensure_ascii=False)
         os.chmod(tmp, 0o640)
         os.replace(tmp, status_file)
+        log(f"status recorded: [{row['at']}] code={code} {row['message']}")
+        if message != row["message"]:
+            log(f"status detail: {message}")
         return True
     except Exception as e:
         log(f"status write failed: {e}")
