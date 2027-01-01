@@ -60,6 +60,28 @@ sudo systemctl start swu-checkin-http.service     # 真实提交，须本人确�
 > [!IMPORTANT]
 > `swu-checkin-http.timer` 与 `swu-checkin-v4.timer` **只启用一个**。两者共用状态文件与 `checkin.lock`，同时启用不会重复提交，但会重复登录。切换时先 `systemctl disable --now` 旧 timer，再 `systemctl enable --now` 新 timer。
 
+## 作为浏览器线的兜底（`OnFailure`）
+
+`swu-checkin-v4.service` 带 `OnFailure=swu-checkin-http.service`：**v4 退非 0（TAC 滑块没过、CAS 没落地、数据异常）就自动用纯 HTTP 再兜一次**，退 0 不触发。2027-01-01 当晚就是它救的场——浏览器线 21:10 / 21:29 / 21:45 连着三次都倒在天窗滑块（分别记 `4`），21:50 用 `--probe` 只读探针验证纯 HTTP 通路 `authenticated=True already_signed=False in_time=True`（4.5 秒），21:51 真提交 2.1 秒记 **`1 签到成功`**。
+
+启用只要把 service 装上即可，**`swu-checkin-http.timer` 继续保持 disabled**（它是「把 HTTP 当主线」时才需要的另一套调度）：
+
+```bash
+sudo install -m 0644 deploy/systemd/swu-checkin-http.service /etc/systemd/system/
+sudo systemctl daemon-reload
+systemd-analyze verify swu-checkin-v4.service    # 应能解析到 OnFailure 目标
+systemctl start swu-checkin-v4.service --wait    # 之后看两条 unit 的 journal
+```
+
+兜底之所以安全，靠的是三条既有约束：
+
+- **同一把锁**：`checkin_http.py` 与 `ruishu.py` 抢同一把 `SWUDK_LOCK_FILE`（`flock` 非阻塞），不会与浏览器通路并发提交；
+- **提交前回读**：`decide()` 先看 `already_signed`，已打卡就记 `2`、退 0，绝不重复提交；
+- **判定不松口**：只有响应 `code == "0"` 且复查 `QD_INFO.HAS_QD == "1"` 才记 `1`。
+
+> [!NOTE]
+> 「不在打卡时段」（`0`）与「今日已打卡」（`2`）都是退 0，不会惊动兜底。v4 记 `4`「提交已受理，待平台确认」时兜底会跑，回读平台后通常落到 `2`——把「已受理」升级成平台确认过的「已打卡」；最坏情况是平台还没反映、再撞一次「不可重复打卡」，仍记 `4` 交给下个时点，**不会出现假成功**。
+
 ## 降级与已知边界
 
 - **瑞数改版**：`gateway/` 的纯算绑定当前构建（`SUPPORTED_SCRIPT_PATH` / `ALPHABET` / `BROWSER_FIELDS`），改版会显式抛错而不会假成功；适配层把它归到 `4` 并标「瑞数通路异常，需人工确认」。

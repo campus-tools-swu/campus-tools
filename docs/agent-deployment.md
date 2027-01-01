@@ -164,7 +164,7 @@
 ```
 
 > [!NOTE]
-> 若这台机器不需要 TAC 滑块兜底，可改用[纯 HTTP 主线](http-mainline.md)（`swu-checkin-http.service` / `.timer`，`deploy/xgdt/checkin_http.py`）：一轮 3.8 秒、峰值 78 MB，不装 Chromium 浏览器。它与 v4 共用状态文件、`checkin.lock` 与退出码，因此**两套 timer 只启用一个**。
+> 若这台机器不需要 TAC 滑块兜底，可改用[纯 HTTP 主线](http-mainline.md)（`swu-checkin-http.service` / `.timer`，`deploy/xgdt/checkin_http.py`）：一轮 3.8 秒、峰值 78 MB，不装 Chromium 浏览器。它与 v4 共用状态文件、`checkin.lock` 与退出码，因此**两套 timer 只启用一个**。反过来，只做**兜底**时不启用它的 timer，靠 v4 的 `OnFailure=swu-checkin-http.service`：滑块没过才自动补一次纯 HTTP 提交（2027-01-01 实测：浏览器线三次 `4`，兜底 2.1 秒记 `1 签到成功`），见[纯 HTTP 主线](http-mainline.md)。
 
 ---
 
