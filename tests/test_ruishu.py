@@ -500,13 +500,16 @@ class _TacPage:
     def evaluate(self, script: str, arg=None):  # noqa: ANN001, ANN201
         if "openSliderImage_" in script:
             return None
-        if "b.src" in script:  # 取背景 data URL；注意几何脚本里也有 'bg-img'
+        if "bg.src" in script:  # JS_TAC_BG_SRC：取背景 data URL
             src = self.srcs[min(self.pulls, len(self.srcs) - 1)]
             self.pulls += 1
             return src
+        if "slider-move-img" in script:  # JS_TAC_PIECE_SRC：小图给一张假的 data 图
+            return "data:image/png;base64,AAAA"
         return {
             "nw": 300.0,
             "nh": 150.0,
+            "complete": True,
             "bg": {"x": 0.0, "y": 0.0, "w": 300.0, "h": 150.0},
             "btn": {"x": 10.0, "y": 200.0, "w": 40.0, "h": 40.0},
         }
@@ -846,7 +849,7 @@ def test_piece_selector_targets_the_sdk_element_and_data_urls() -> None:
     js = module.JS_TAC_PIECE_SRC
     assert "tianai-captcha-slider-move-img" in js, "SDK 用小图 id 定位 templateImage"
     assert "startsWith('data:')" in js, "https 图标解不出像素，必须在 JS 侧就挡掉"
-    assert js.count("return") == 2, "两条出口：命中 id，或退回「比背景小的 data: 图 / null」"
+    assert js.count("return") >= 2, "至少两条出口：命中小图 id，或退回「比背景小的 data: 图 / null」"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="需要 node 校验内联 JS")

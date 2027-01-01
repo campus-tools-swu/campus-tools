@@ -110,6 +110,9 @@ CRED_PATH = "/etc/swu-checkin/credentials.env"
 TZ = ZoneInfo("Asia/Shanghai")
 
 CHECK: list = []  # captured /cas/check response bodies
+REQ: list = []  # 拖之后真的发出的 check **请求**（响应可能没回来）——用来区分「SDK 没提交」
+TRAFFIC: list = []  # 拖拽窗口内页面发出的**所有**请求，用于回答「没提交时 SDK 在干什么」
+SEEN_URLS: set = set()  # 出现过的 check 端点，只用于一次性确认学校的 URL 形状
 REQS: list = []  # captured business requests
 
 
@@ -134,6 +137,20 @@ def read_creds() -> tuple[str | None, str | None]:
     except Exception as e:
         log(f"creds err: {e}")
         return None, None
+
+
+def on_req(r) -> None:
+    """记录请求本身：`cap=0` 但 `req>0` 说明请求发了却没等到响应（多半被换图打断）。"""
+    url = r.url
+    if "captcha" in url.lower() or "slider" in url.lower() or "tac" in url.lower():
+        path = url.split("?", 1)[0].rsplit("/", 3)
+        TRAFFIC.append(f"{r.method} {'/'.join(path[-2:])}")
+    if "check" in url.lower():
+        REQ.append(r.method)
+        path = url.split("?", 1)[0]
+        if path not in SEEN_URLS:
+            SEEN_URLS.add(path)
+            log(f"tac check endpoint: {path}")
 
 
 def on_resp(r) -> None:
@@ -384,43 +401,79 @@ def find_hole_template(bg_src: str, piece_src: str) -> tuple[float, float, float
     return (max_loc[0] + pw / 2.0, max_loc[1] + ph / 2.0, float(max_val))
 
 
-JS_TAC_PIECE_SRC = """() => {
-    // tianai 的 SDK 把滑块小图放在 #tianai-captcha-slider-move-img
-    // （loadCaptchaForData: sliderImg.attr("src", data.data.templateImage)），
-    // 两张都是 data: URL。只认 data: 是这次的关键：页面上任何 https 图标（校徽、
-    // 头像）都会被 base64 解码成垃圾，而模板匹配需要它的真实像素。
-    // 2027-01-02 实测：按「第一张比背景小的 img」挑，15/15 次 tm=None。
-    const bg = document.getElementById('tianai-captcha-slider-bg-img');
+_JS_PICK = """
+    // drawnAt：中心点上「命中的确实是它自己（或其子元素）」才算真的看得见。
+    const drawnAt = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return null;
+        const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return (t && (t === el || el.contains(t))) ? el : null;
+    };
+    // 学校登录页上有**多份同 id** 的 captcha（密码/短信两个面板各一套），getElementById 只
+    // 会拿到第一份，而它常常是隐藏那份——rect 有值但那个点上根本没渲染，于是 mousedown
+    // 被浮层接走，SDK 的 down() 从未执行。2027-01-02 实测：9 次拖拽里 6 次连 /cas/check
+    // 请求都没发出，按下点报的是 slidemodal1 / tianai-captcha-bg-img。
+    const pick = (sel) => {
+        const all = Array.from(document.querySelectorAll(sel));
+        return all.find((el) => drawnAt(el)) || all[0] || null;
+    };
+"""
+
+# 注意：JS 用字符串拼接而不是 f-string —— JS 里的 {} 太多，双写 braces 早晚出事。
+JS_TAC_PIECE_SRC = (
+    "() => {"
+    + _JS_PICK
+    + """
+    // 小图是 #tianai-captcha-slider-move-img（SDK: sliderImg.attr("src", data.data
+    // .templateImage)），与背景一样都是 data: URL。只认 data: ：页面上任何 https 图标
+    // （校徽、头像）都会被 base64 解成垃圾，而模板匹配需要它真实的像素。
+    const bg = pick('#tianai-captcha-slider-bg-img');
     const isData = (el) => el && el.src && el.src.startsWith('data:');
-    const move = document.getElementById('tianai-captcha-slider-move-img');
+    const move = pick('#tianai-captcha-slider-move-img');
     if (isData(move)) return move.src;
-    // 旧版构建没有那个 id：退回「比背景小的第一张 data: 图」，仍然不要背景本身
-    // （背景自己当模板会在 x=0 得满分，比没有估计更糟）。
     const imgs = Array.from(document.querySelectorAll('img')).filter(
-        (el) =>
-            isData(el) &&
-            el !== bg &&
-            (!bg || !bg.naturalWidth || el.naturalWidth < bg.naturalWidth)
+        (el) => isData(el) && el !== bg && (!bg || !bg.naturalWidth || el.naturalWidth < bg.naturalWidth)
     );
     return imgs.length ? imgs[0].src : null;
 }"""
+)
 
+JS_TAC_BG_SRC = (
+    "() => {"
+    + _JS_PICK
+    + """
+    const bg = pick('#tianai-captcha-slider-bg-img');
+    return bg ? bg.src : null;
+}"""
+)
 
-JS_TAC_GEOMETRY = """() => {
-    const bg = document.getElementById('tianai-captcha-slider-bg-img');
-    const btn = document.getElementById('tianai-captcha-slider-move-btn');
+JS_TAC_GEOMETRY = (
+    "() => {"
+    + _JS_PICK
+    + """
+    const bg = pick('#tianai-captcha-slider-bg-img');
+    const btn = pick('#tianai-captcha-slider-move-btn');
     if (!bg || !btn) return null;
     const rect = (el) => {
         const r = el.getBoundingClientRect();
         return {x: r.x, y: r.y, w: r.width, h: r.height};
     };
-    // complete 是这条链上最要紧的标志：SDK 在 bgImg 的 load 事件里才 initConfig() 建
-    // currentCaptchaData，图没 load 完就拖，轨迹会连同那份新数据被换掉，mouseup 时根本没有
-    // 可提交的轨迹（实测 15 次里 12 次抓不到 /cas/check 响应）。naturalWidth 解出头之后就
-    // 有值了，比 load 早，所以不能拿它当就绪信号。
-    return {nw: bg.naturalWidth || 0, nh: bg.naturalHeight || 0, complete: !!bg.complete,
-            bg: rect(bg), btn: rect(btn)};
+    // stack：按钮中心点上真正接住事件的那一叠元素，出问题时它是唯一的现场证据。
+    const r2 = btn.getBoundingClientRect();
+    const stack = document.elementsFromPoint(r2.x + r2.width / 2, r2.y + r2.height / 2)
+        .slice(0, 3).map((e) => e.id || e.className || e.tagName).join('<');
+    return {
+        nw: bg.naturalWidth || 0,
+        nh: bg.naturalHeight || 0,
+        complete: !!bg.complete,
+        stack: stack,
+        nbtn: document.querySelectorAll('#tianai-captcha-slider-move-btn').length,
+        bg: rect(bg),
+        btn: rect(btn),
+    };
 }"""
+)
 
 
 def slider_drag_distance(hole_x: float, natural_w: float, shown_w: float) -> float | None:
@@ -501,9 +554,7 @@ def do_tac(pg) -> bool:
         if geo and geo.get("complete"):
             # 再给 SDK 的 load 回调一拍：currentCaptchaData 是在那个回调里建起来的
             pg.wait_for_timeout(250)
-        src = pg.evaluate(
-            "() => { const b = document.getElementById('tianai-captcha-slider-bg-img'); return b ? b.src : null; }"
-        )
+        src = pg.evaluate(JS_TAC_BG_SRC)
         hole = find_hole(src) if src else None
         piece = pg.evaluate(JS_TAC_PIECE_SRC)
         save_tac_sample(attempt, src, piece, geo)
@@ -539,12 +590,19 @@ def do_tac(pg) -> bool:
             repeats = 0
         last_bg = bg
         CHECK.clear()
+        REQ.clear()
+        TRAFFIC.clear()
         drag_slider(pg, geo["btn"], dest, rng)
         body = wait_tac_result(pg, timeout_s=TAC_CHECK_WAIT)
         tm_part = f"{tm[0]:.1f}/{tm[2]:.2f}" if tm else "None"
         delta_part = f" delta={delta:.1f}" if delta is not None else ""
         # cap= 抓到的 /cas/check 响应条数：body 为空时分得清「学校根本没判」和「判了没抓到」
-        cap_part = f" cap={len(CHECK)}"
+        cap_part = f" cap={len(CHECK)}/{len(REQ)}"
+        if not body:
+            # 一次拖完什么都没提交时，「按下点上是谁」和「SDK 发了什么请求」是唯一能说清事的两个证据
+            cap_part += f" nbtn={geo.get('nbtn')} 栈[{str(geo.get('stack'))[:96]}]"
+            if TRAFFIC:
+                cap_part += f" 请求[{' '.join(dict.fromkeys(TRAFFIC))[:110]}]"
         log(
             f"tac attempt={attempt} D={dest:.1f} est={est}{delta_part}{cap_part} tm={tm_part} "
             f"piece={piece_kind} bg={bg}{' repeat' if repeats else ''} check={body[:110]}"
@@ -907,6 +965,9 @@ def main() -> int:
             ctx.set_default_timeout(30_000)
             page = ctx.new_page()
             page.on("response", on_resp)
+            page.on("request", on_req)
+            # 页面里自己的 JS 抛异常（比如 SDK 少个字段）以前是完全看不见的
+            page.on("pageerror", lambda e: log(f"js error: {str(e)[:140]}"))
 
             # P1.1: the portal must be reached over HTTPS on a trusted host
             # before any credential is handed to the page.
