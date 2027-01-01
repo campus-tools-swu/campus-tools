@@ -34,8 +34,15 @@ developer = "MatchAll"
 target-version = "py313"
 line-length = 120
 # vendored 代码保持上游原样（来源与同步方式见 deploy/xgdt/VENDORED.md），
+# 并入的三个仓库同样保持各自原样（见 docs/repository-layout.md），
 # 不参与本仓库的 lint / format，避免为了风格把上游改动冲掉。
-extend-exclude = ["deploy/xgdt/gateway", "deploy/xgdt/src"]
+extend-exclude = [
+    "deploy/xgdt/gateway",
+    "deploy/xgdt/src",
+    "rust/cli",
+    "py/happyrun",
+    "py/runhelper",
+]
 
 [tool.ruff.lint]
 select = [

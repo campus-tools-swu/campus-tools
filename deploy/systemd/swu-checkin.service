@@ -1,6 +1,6 @@
 [Unit]
 Description=SWU dormitory check-in
-Documentation=https://github.com/matchallcode/swu-checkin
+Documentation=https://github.com/campus-tools-swu/campus-tools
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/etc/swu-checkin/credentials.env

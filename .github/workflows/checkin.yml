@@ -60,7 +60,7 @@ jobs:
       - name: 下载并校验 Rust CLI 发行包
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_RELEASE_REPO: ${{ vars.SWU_RUST_CLI_REPO || 'matchallcode/swu-checkin' }}
+          GH_RELEASE_REPO: ${{ vars.SWU_RUST_CLI_REPO || 'campus-tools-swu/campus-tools' }}
           INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
           VAR_RELEASE_TAG: ${{ vars.SWU_RUST_CLI_TAG }}
           CLI_VARIANT: ${{ inputs.variant || 'with-ocr' }}
@@ -249,7 +249,7 @@ jobs:
         id: send_mail
         if: always() && steps.execution_result.outputs.ok != 'true' && steps.mail_config.outputs.configured == 'true'
         continue-on-error: true
-        uses: dawidd6/action-send-mail@4226df7daafa6fc901a43789c49bf7ab309066e7 # v3
+        uses: dawidd6/action-send-mail@2cea9617b09d79a095af21254fbcb7ae95903dde # v3.12.0
         with:
           server_address: ${{ secrets.MAIL_SERVER }}
           server_port: ${{ secrets.MAIL_PORT }}

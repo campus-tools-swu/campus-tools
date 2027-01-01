@@ -4,7 +4,7 @@
 
 ## 1. 版本与分发边界
 
-当前源码面向 [`v4.0.0`](https://github.com/matchallcode/swu-checkin/releases/tag/v4.0.0)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **4.0.0**（`channel = "stable"`）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/matchallcode/swu-checkin/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具；Android 手动客户端与模拟器通路已于 2027-01-01 弃用（见第 8 节）。见 [v4.0.0 发布说明](releases/v4.0.0.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/matchallcode/swu-checkin/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
+当前源码面向 [`v4.0.0`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v4.0.0)，开发者为 **MatchAll**，所有代码、分发包与 CI/CD 流水线已全面切换为**原生 Rust 工作区**：Rust CLI / Windows Desktop / macOS Desktop（含 `pyproject.toml` 工具元数据）统一为 **4.0.0**（`channel = "stable"`）。末代 Python 基线已在分支 `archive/python-v2.4.1` 与标签 [`v2.4.1`](https://github.com/campus-tools-swu/campus-tools/releases/tag/v2.4.1) 完整归档，`main` 仅保留 Rust 工作区与轻量 Python CI/发布工具；Android 手动客户端与模拟器通路已于 2027-01-01 弃用（见第 8 节）。见 [v4.0.0 发布说明](releases/v4.0.0.md)、[v3.1.0 发布说明](releases/v3.1.0.md)、[v3.0.1 发布说明](releases/v3.0.1.md) 与 [Rust 迁移切换计划](releases/rust-cutover-plan.md)。实际最新公开版以 [Latest Release](https://github.com/campus-tools-swu/campus-tools/releases/latest) 为准，版本 PR、tag 和草稿均不代表已经公开。
 
 - `Cargo.toml`、`Cargo.lock`、`pyproject.toml` 与 `uv.lock` 的项目版本同步为 **4.0.0**。
 - Windows 安装器 Publisher、EXE 公司信息与 Slint 窗口，以及 macOS 应用信息均显示 **MatchAll**。
@@ -168,10 +168,32 @@ PR 描述应区分“已通过”“平台跳过”“因环境无法运行”�
 
 ## 8. Android 手动客户端（已弃用）
 
-2027-01-01 起本仓库不再构建或交付 Android 客户端：`android/`、`scripts/android/`、`packaging/android/` 与 `crates/swu-android-ffi` 已移除，`android-feasibility.yml` 连同 API 24/35 (4K/16K) 模拟器矩阵与仪器测试一起退役；`stage-assets` 不再等待 Android 门禁，发布资产从 34 个回到 **29 个**。
+2027-01-01 起本仓库不再构建或交付 Android 客户端：`android/`、`scripts/android/`、`packaging/android/` 与 `crates/swu-android-ffi` 已移除，`android-feasibility.yml` 连同 API 24/35 (4K/16K) 模拟器矩阵与仪器测试一起退役；`stage-assets` 不再等待 Android 门禁。资产数量方面：v3.0.0–v3.1.1 为 34 个（含 5 个 Android 文件），**v4.0.0 起实际已是 29 个且不含 APK**，本次删除是把 CI 门禁与文档对齐到这个既成事实。
 
-历史上（`2.0.0 / versionCode=11` 起，最后为 `2.0.3 / versionCode=14`）Android 客户端由 Chaquopy + Python 3.13 切换为 Rust UniFFI 双 ABI（`arm64-v8a` / `x86_64`，强制 `-Wl,-z,max-page-size=16384`），保留 Jetpack Compose 单账号界面、人工图形验证码与 `SecureAccountStore`（AndroidKeyStore AES-256-GCM），不提供 OCR、GPS 采集或后台自动签到。`v4.0.0` 及更早发布页里的 `SWUCheckin-2.0.3-android.apk` 仍可下载继续使用；行为与验收记录见 [Android 指南](android-client.md) 与 [运行环境验收](android-feasibility.md)。
+历史上（`2.0.0 / versionCode=11` 起，最后为 `2.0.3 / versionCode=14`）Android 客户端由 Chaquopy + Python 3.13 切换为 Rust UniFFI 双 ABI（`arm64-v8a` / `x86_64`，强制 `-Wl,-z,max-page-size=16384`），保留 Jetpack Compose 单账号界面、人工图形验证码与 `SecureAccountStore`（AndroidKeyStore AES-256-GCM），不提供 OCR、GPS 采集或后台自动签到。最后一个 APK `SWUCheckin-2.0.3-android.apk` 随 [v3.1.1](releases/v3.1.1.md) 发布，`v4.0.0` 起发行包已不含 Android 资产；行为与验收记录见 [Android 指南](android-client.md) 与 [运行环境验收](android-feasibility.md)。
 
 ## 9. macOS Rust 桌面预览验证
 
 [macOS 指南](macos-desktop.md) 说明原生 arm64/x86_64 Slint `1.16.1` CI、Keychain 合成测试、`--self-test` / OCR 检查与未公证预览限制。[`macos-desktop-rust.yml`](../.github/workflows/macos-desktop-rust.yml) 分别在 `macos-15` (`arm64`) 与 `macos-15-intel` (`x86_64`) 运行 `scripts/macos/build-rust.sh`，产出带独立 `SHA256SUMS.txt` 与许可清单的 `SWUCheckin-4.0.0-macos15-<arch>-preview.zip` 及同架构独立 Rust CLI，保留 ad-hoc 签名并注明 `"notarized": false`。
+
+## 10. 单仓库导入项目的 CI 覆盖
+
+2027-01-01 并入的 `rust/cli/`、`py/happyrun/`、`py/runhelper/` 带进了源码与完整历史，但**各自的 `.github/` workflow 有意没有并入**（由本仓库根 `.github/` 统一提供）。现在由 `ci.yml` 的 `imported-quality` job 接管：它先判断 PR 改了三个目录中的哪几个，**只跑受影响的那些**（改到 `.github/workflows/` 时三个目录也全跑，让这个 job 自己受测；`push` 事件一律全跑，作为合并后的复核），结果计入必需的 `quality` 汇总。
+
+| 目录 | 覆盖它的命令 | 本地实测（2027-01-01） |
+| --- | --- | --- |
+| `rust/cli/`（教务 CLI，9 crates 独立 workspace） | `cd rust/cli && cargo test --locked --workspace` | **82 项通过** |
+| `py/happyrun/`（步道乐跑） | `cd py/happyrun && uv run --extra dev --extra server --extra agent pytest -q` | **3203 通过 / 2 失败 / 16 跳过**，6 分 47 秒 |
+| `py/runhelper/`（同学的 run-helper，MIT） | `cd py/runhelper && PYTHONPATH=. uv run --with-requirements requirements.txt --with pytest python -m pytest -q tests` | **68 通过 / 1 跳过** |
+
+三个坑记在这里，免得下次重新踩：
+
+1. **happyrun 有两项在 CI 里被 `--deselect`**：`test_run_directory_is_exclusive_and_symlink_rejected`（MuMu 交付路线已弃用，且依赖 macOS `/var` 的符号链接行为）与 `test_certificate_chain_passes_strict_tls_verification`（要连线上 HTTPS fixture 的证书链）。两项仍可本地手动跑，只是不适合当门禁。
+2. **happyrun 只装 `dev` extra 不够**：全量测试还需要 `server`（fastapi / uvicorn）与 `agent`，否则会撞 8 个收集期 `ModuleNotFoundError`。
+3. **run-helper 的测试按仓库根导入模块**（`import storage`），所以必须 `PYTHONPATH=. ` 且在该目录下运行；它的 `requirements.txt` 里有 `ddddocr`（会拉 onnxruntime）。
+
+主链门禁依然**不含**这三个目录：`pytest` 的 `testpaths = ["tests"]` 不收它们，`[tool.ruff] extend-exclude` 也排除了它们——为的是不把上游代码顺手格式化，也不让外来的 3200 项测试拖住每次打卡提交。
+
+`rust/cli` 还剩一个缺口：原 `swu-cli` 的 `release.yml`（为 Win / macOS / Linux 的 x86_64 与 ARM64 打 `swu` 归档）随 `.github/` 一起被排除，所以**`swu` 命令目前没有候选构建**，要用得自己 `cd rust/cli && cargo build --release`。
+
+`contracts/` 是唯一横跨多块代码的例外：`tests/test_contracts.py` 随主链 pytest 运行，会把 `contracts/*.json` 对齐到 `deploy/ruishu/ruishu.py` 与 `docs/cli-reference.md`，属于**必须每次跑**的防漂移闸门。
