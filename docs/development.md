@@ -189,6 +189,8 @@ PR 描述应区分“已通过”“平台跳过”“因环境无法运行”�
 
 同时这三个目录已加入 `pyproject.toml` 的 `[tool.ruff] extend-exclude`，`pytest` 的 `testpaths = ["tests"]` 也不会收进它们，**为的是不把上游代码顺手格式化、也不让外来测试拖住主链发布**。
 
+`rust/cli` 还有一个额外缺口：原 `swu-cli` 的 `release.yml`（为 Win / macOS / Linux 的 x86_64 与 ARM64 打 `swu` 归档）随 `.github/` 一起被排除，所以**`swu` 命令目前不再有候选构建**，要用得自己 `cd rust/cli && cargo build --release`。
+
 因此改这三个目录时有两条硬要求：
 
 1. 自己本地跑一遍它们的测试（CI 不会替你把关）：`cd rust/cli && cargo test --locked`、`uv run --project py/happyrun --group dev pytest -q`、`pip install -r py/runhelper/requirements.txt && pytest py/runhelper/tests`；

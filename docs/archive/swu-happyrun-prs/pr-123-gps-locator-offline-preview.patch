@@ -1,0 +1,692 @@
+diff --git a/README.md b/README.md
+index cf839e2..859e074 100644
+--- a/README.md
++++ b/README.md
+@@ -6,6 +6,8 @@
+ > [PR #120](https://github.com/Maximora-byte/swu-happyrun/pull/120) 以 merge commit [`1431a4f`](https://github.com/Maximora-byte/swu-happyrun/commit/1431a4f4328659c45a405a0d82b149487c3e84c6) 纳入桌面产品、服务器、代理、统一 CLI 和 Android 源码，tree 为 `b7eb99fee77ada0464a5163b5705a6fa8fc402ff`。合前准确 HEAD [`c850586`](https://github.com/Maximora-byte/swu-happyrun/commit/c850586071f93e67e90bcf7e590ba0867caf93d2) 的软件检查与合后 main 检查分别记录，不能互相冒用。见[集成记录与验证边界](docs/integration-candidate.md)、[文档导航](docs/README.md)。本次未发布新安装包，也未重跑真实设备或学校业务验收。
+ > Main now contains the product implementation. Pre-merge checks and post-merge CI are separate receipts; historical RC2/RC3 evidence is not fresh device acceptance.
+ 
++可选研究入口：[GPS Locator 离线适配预览](docs/gps-locator-preview.md)，支持路线格式转换和只读状态检查，尚未开放定位执行；现有 MuMu 不变。
++
+ ## 历史交付回执 / Historical delivery receipts
+ 
+ 下列 RC3 和 Android 阶段说明保留原时点、准确源码和限制，不代表当前 main 的新验收或最新安装包。
+diff --git a/THIRD_PARTY_NOTICES.md b/THIRD_PARTY_NOTICES.md
+index 162a20e..917f931 100644
+--- a/THIRD_PARTY_NOTICES.md
++++ b/THIRD_PARTY_NOTICES.md
+@@ -79,3 +79,41 @@ SOFTWARE.
+ | [XXXXBully/LePaoReverse](https://github.com/XXXXBully/LePaoReverse) | 2026-10-18 读取 main | 未声明开源许可证 | 其他院校小程序协议研究线索；未复制源码或密钥 |
+ 
+ 作者报告的兼容性与精度不代表本项目已取得同样结果。引入 GPL 衍生实现时必须先明确其源码、分发和许可边界，不能用本仓库其他文件的许可覆盖上游要求。
++
++## GPS Locator optional preview protocol
++
++`src/swu_happyrun/drivers/gps_locator.py` implements an independent, limited
++route JSON exporter and GET_DEVICE_STATUS reader, based on inspected interfaces in
++[0xfnzero/gps-locator](https://github.com/0xfnzero/gps-locator/tree/7845ff8c94fef7d0afd2bcc4fa34ad3575635f29):
++`desktop-cli/scenario.mjs`, `device-status.mjs`, `gps-lab.mjs`, and Android
++`EnterpriseControlReceiver.kt`, `RouteRepository.kt`, `SimulationRoute.kt`.
++It is not a fork or a copy of the app; no APK, executable CLI, region database,
++map assets or upstream dependencies are redistributed. No endorsement is implied.
++The upstream MIT notice is retained for attribution:
++
++MIT License
++
++Copyright (c) 2026 0xfnzero
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
++
++Upstream `app/src/main/assets/regions` is **separately ODbL 1.0**, sourced from
++`dr5hn/countries-states-cities-database@7795d77d6a801543b9bb90d97a182c885f44c458`.
++Those datasets are not included. Copying them in a future change requires a
++separate data-license review; the MIT code license does not relicense them.
+diff --git a/docs/gps-locator-preview.md b/docs/gps-locator-preview.md
+new file mode 100644
+index 0000000..79cfffb
+--- /dev/null
++++ b/docs/gps-locator-preview.md
+@@ -0,0 +1,69 @@
++# GPS Locator 可选适配预览
++
++**这不是已经能运行的第二个定位后端。** 当前交付只有离线路线转换与只读兼容性检查，没有开始、停止或重播命令，没有接入网页按钮或服务器任务。原有 MuMu 路径不变。
++
++## 现在能看到什么效果
++
++- 把已有的 HappyRun `RouteProfile` JSON 转为 GPS Locator 的 route JSON。
++- 校验输入 revision，按输入 CRS 转为 WGS84；速度从 m/s 转成 km/h，保留点序。
++- 导出的路线固定不循环、点停留 0 秒，名称为预览名，`createdAt=0` 用于确定性离线结果，不代表真实采集时间；不带原始 `source_ref`。
++- 可查询单台已授权设备上的应用自报状态；不把这些状态转为执行能力。
++
++例如输入速度 `2 m/s`，输出 `speedKph` 为 `7.2`。这是格式转换结果，不是设备实测移动速度。
++
++## 1. 离线导出
++
++按[新手教程](tutorial-zh.md)安装包含本功能的准确提交。只需要核心 Python 依赖，不需要 Node、Android APK、ADB、手机或学校账号。
++
++假设 `local/route.json` 是已登记、revision 正确的 HappyRun RouteProfile 文件：
++
++```sh
++uv run --no-sync swu-happyrun gps-locator export-route --route local/route.json --output local/gps-locator-preview.json --speed-mps 2
++```
++
++成功回执：
++
++```json
++{"status":"exported","execution_enabled":false,"device_contacted":false}
++```
++
++输入不是普通 GPX、网页导出的任意 JSON 或上游自己的 route JSON。必须含 `route_id`、`revision`、`input_crs`、`points`、`source_ref`，遵守[控制协议](contracts/control-plane-v1.md)的 RouteProfile；修改点位后需要重新登记 revision，不能随便填摘要。
++
++两个点不能完全相同，速度必须落在上游 0.5–500 km/h 的格式范围。这个范围只是编码允许值，不是运动建议或校方规则。数据量受上游广播大小限制，过大时拒绝导出。
++
++输出已存在会拒绝覆盖，包含输出路径与输入相同的情况。另选一个新文件名即可。文件含坐标，应存放于本地私有目录，不要提交 Git；Windows 目录 ACL 应自行保持私有。导出不自动上传或导入 Android 应用。
++
++## 2. 可选只读检查
++
++仅当你已经自行准备好可信 ADB、拥有设备授权且设备上已安装 GPS Locator 时使用。不自动安装 APK、连接设备、授予权限、设置模拟位置应用、Root 或改变时区。
++
++```sh
++uv run --no-sync swu-happyrun gps-locator inspect --adb /absolute/path/to/adb --serial YOUR_SINGLE_DEVICE_SERIAL
++```
++
++Windows 将 `--adb` 换为实际 `adb.exe` 路径，包含空格时加引号。`YOUR_SINGLE_DEVICE_SERIAL` 要替换成你确认的一个设备；拒绝 `all`、逗号列表或空值。
++
++此命令向固定 Receiver 发送 `GET_DEVICE_STATUS`，会唤起状态接收器，但不打开 Activity 或开始定位服务。执行预算 5 秒，沿用项目有界进程捕获；没有失败重试。输出不含 serial、deviceId 或组织名。
++
++- `mock_location_appop_reported`：应用自报模拟位置 AppOp，不保证位置权限、前台服务或 GPS 能用。
++- `simulation_active_reported`：应用保存的 active 标志，不证明属于本次 HappyRun，也不是新鲜 GPS。
++- `reported_version_matches_reference`：只比较自报版本 2.1.0/code 5，**不是源码、签名或完整性验证**。
++- `execution_enabled`、`fresh_location_verified`、`record_verified`：始终 `false`。
++- 未安装、无授权、超时或协议不匹配时失败；不要把失败解释为“没有运行”。
++
++## 为什么没有直接开放运行
++
++审查基于 [gps-locator 7845ff8](https://github.com/0xfnzero/gps-locator/tree/7845ff8c94fef7d0afd2bcc4fa34ad3575635f29)：
++
++1. `MockLocationService` 使用 `START_STICKY`。Android 重启服务时可能从头重播路线，主机断开也不会保证停止；关闭界面不是停止。
++2. 状态无会话 ID、路线 ID、设备端期限或新鲜位置时间戳。主机上的锁或 finally-stop 不能补足这些设备端约束。
++3. `START_ROUTE` 先将路线保存进应用，再异步开始服务，接收成功不等于 GPS 写入成功。
++4. STOP 接收器提前返回，清理还吞掉 provider 移除异常。因此不能把命令接受当成“恢复真实 GPS”。
++
++后续需要独立 Android 协议改造：会话身份和原子闲置检查、持久记录未知状态但禁止自动重播、设备端截止期限/续约 watchdog、绑定会话的新鲜定位与停止回执。期限到达或重启必须停止并等待显式恢复；主机丢失或确认丢失不能新建第二次运行。然后在授权隔离设备上测试崩溃、重启、断连和并发控制，才能考虑接入 HappyRun。此改造超出本次离线预览，尚未实现。
++
++## 许可与验证边界
++
++上游代码 MIT；区划数据库单独 ODbL 1.0。本次不复制 APK、区划数据或地图瓦片，不运行上游 CLI，不削弱 Receiver 的 DUMP 权限。来源与许可见[第三方记录](../THIRD_PARTY_NOTICES.md)。
++
++本功能只有合成输入的离线/协议测试，不包含 Android 构建或安装、MuMu/vivo 设备测试、新鲜定位、第三方轨迹或学校有效记录验收。不能用这里的测试通过替代原 MuMu 的校准与安全门禁。
+diff --git a/docs/superpowers/plans/2026-11-12-gps-locator-preview.md b/docs/superpowers/plans/2026-11-12-gps-locator-preview.md
+new file mode 100644
+index 0000000..656c616
+--- /dev/null
++++ b/docs/superpowers/plans/2026-11-12-gps-locator-preview.md
+@@ -0,0 +1,27 @@
++# GPS Locator Preview Implementation Plan
++
++> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
++
++**Goal:** Add an offline route export and read-only compatibility inspection, without enabling device execution.
++**Architecture:** Standalone optional adapter consumed by two CLI subcommands. No core protocol or runtime dependency changes.
++**Tech Stack:** Python 3.11+, existing Pydantic/ADB bounded command runner.
++**Spec:** ../specs/2026-11-12-gps-locator-preview.md
++
++## Global Constraints
++Preserve MuMu defaults. No location-write, permissions, install, account or school actions. Source revision and CRS must be checked. Status is app-reported only.
++
++## Review Focus
++- Malformed, duplicate, oversized status: fail closed with no raw output.
++- Serial all/list/shell injection: reject before command.
++- Non-finite speed, stale revision, degenerate coordinates: no export.
++- Existing output: never overwrite private data.
++- App readiness flags must never turn into location or record acceptance.
++
++### Task 1: Adapter and CLI
++Files: src/swu_happyrun/drivers/gps_locator.py, src/swu_happyrun/cli.py; tests/drivers/test_gps_locator.py.
++Interfaces: export_route(route: RouteProfile, speed_mps: float) -> dict; inspect(adb: Path, serial: str) -> dict.
++- [x] Write failing validation, export, status and CLI tests; verify failure.
++- [x] Implement offline adapter and only the two explicit CLI subcommands.
++- [ ] Run targeted tests, contracts, lint, then full pytest; record limitations.
++- [x] Add Chinese tutorial, license/source notices, and independent review fixes.
++- [ ] Commit and publish a Draft PR; verify remote exact HEAD/CI separately.
+diff --git a/docs/superpowers/specs/2026-11-12-gps-locator-preview.md b/docs/superpowers/specs/2026-11-12-gps-locator-preview.md
+new file mode 100644
+index 0000000..5c49ddd
+--- /dev/null
++++ b/docs/superpowers/specs/2026-11-12-gps-locator-preview.md
+@@ -0,0 +1,20 @@
++# GPS Locator 可选适配预览
++
++## 目标与边界
++用户希望把类似 FakeLocation 的开源能力集成进 HappyRun 并看看效果。用户委托 Dot 全权开发，本轮选择保持现有 MuMu，不引入 Root，不操作真实账户或设备。
++
++## 方案比较与本轮选择
++1. 整体复制 Android 应用：会引入独立构建、数据许可及设备生命周期，范围过大。
++2. 直接包装上游 start/stop：接口存在，但 START_STICKY 自动恢复、缺少会话身份和截止期限，不符合 HappyRun 的恢复约束。
++3. **本轮选择：离线路线转换 + 显式单设备只读检查**，在 CLI 提供可用的兼容性预览；不开放任何定位写入，不冒充完整运行后端。
++
++上游基线 `0xfnzero/gps-locator@7845ff8c94fef7d0afd2bcc4fa34ad3575635f29`，HappyRun 基线 `f6242c2e495634fc4ca91570b1595754c80dc205`。
++
++## 实现决策
++- 新增 `gps-locator export-route`，验证 HappyRun RouteProfile 的 revision，将显式 CRS 转成 WGS84，输出上游 JSON route，速度 m/s 转 km/h，禁止循环。已有输出不覆盖。
++- 新增 `gps-locator inspect`，显式 adb 路径、一个 serial，只发送 GET_DEVICE_STATUS，不安装/授权/设时区/开 Activity/开始或停止服务。返回经过校验的有限脱敏字段；不返回 deviceId/organization/serial。
++- 不增加运行依赖、不改控制协议、不注册 location_write 能力，不改变 MuMu/网页/服务器默认行为。
++- 只读检查反映应用自报，不是新鲜 GPS、设备所有权或学校记录验收。
++
++## 未开放执行的原因
++应用 START_STICKY 可能自动重放；status 无 session/route/位置时间戳，mockLocationReady 只代表 AppOp；start route 持久保存路线。安全后续需要设备端非重放会话、期限和失联停止、独立新鲜定位与停止回执，以及授权设备测试。
+diff --git a/docs/tutorial-zh.md b/docs/tutorial-zh.md
+index 6e2de1c..18eea62 100644
+--- a/docs/tutorial-zh.md
++++ b/docs/tutorial-zh.md
+@@ -9,6 +9,7 @@
+ - 本地工作台：启动合成任务、查看进度、请求停止、保存历史、处理未确认任务。
+ - 服务器与 fake agent：验证调度、HTTP 协议、持久化和恢复，是可选进阶路径。
+ - MuMu 桌面工具：独立、受限的实际定位工具，需要指定环境、实例和校准，**不是合成模拟的一部分**。
++- GPS Locator：[可选离线预览](gps-locator-preview.md)提供路线转换和只读状态检查，不能开始定位或代替 MuMu。
+ - Android：另有 APK 与远程模拟路径；Python 工作台不需要安装 APK。
+ - 学校有效记录、第三方小程序实际轨迹与上传仍未验收。`completed` 只代表模拟完成，不是学校认可的 `succeeded`。
+ 
+diff --git a/src/swu_happyrun/cli.py b/src/swu_happyrun/cli.py
+index cfcd539..6cc1aa0 100644
+--- a/src/swu_happyrun/cli.py
++++ b/src/swu_happyrun/cli.py
+@@ -32,6 +32,15 @@ def _read(path, model):
+ def _parser():
+     parser = Parser(prog="swu-happyrun")
+     commands = parser.add_subparsers(dest="command", required=True)
++    gps = commands.add_parser("gps-locator", help="Offline/read-only optional backend preview")
++    gps_actions = gps.add_subparsers(dest="operation", required=True)
++    gps_export = gps_actions.add_parser("export-route")
++    gps_export.add_argument("--route", type=Path, required=True)
++    gps_export.add_argument("--output", type=Path, required=True)
++    gps_export.add_argument("--speed-mps", type=float, required=True)
++    gps_inspect = gps_actions.add_parser("inspect")
++    gps_inspect.add_argument("--adb", type=Path, required=True)
++    gps_inspect.add_argument("--serial", required=True)
+     desktop = commands.add_parser("desktop", help="Start the local HappyRun workstation")
+     desktop.add_argument("--data-dir", type=Path)
+     desktop.add_argument("--port", type=int, default=8765)
+@@ -278,6 +287,15 @@ def _token(name):
+ 
+ 
+ def _execute(args):
++    if args.command == "gps-locator":
++        from swu_happyrun.drivers import gps_locator
++
++        if args.operation == "export-route":
++            gps_locator.export_file(args.route, args.output, args.speed_mps)
++            _emit({"status": "exported", "execution_enabled": False, "device_contacted": False})
++        else:
++            _emit(gps_locator.inspect(args.adb, args.serial))
++        return 0
+     if args.command == "desktop":
+         from swu_happyrun.desktop.launcher import run
+ 
+diff --git a/src/swu_happyrun/drivers/gps_locator.py b/src/swu_happyrun/drivers/gps_locator.py
+new file mode 100644
+index 0000000..8dae236
+--- /dev/null
++++ b/src/swu_happyrun/drivers/gps_locator.py
+@@ -0,0 +1,182 @@
++"""Offline/read-only GPS Locator preview. No start, stop or permission commands.
++
++Protocol inspected at 0xfnzero/gps-locator@7845ff8 (see third-party notices).
++App-reported flags are not fresh GPS, session ownership or execution capability.
++"""
++
++import base64
++import json
++import math
++import os
++import re
++from pathlib import Path
++
++from swu_happyrun.core.canonical import profile_revision
++from swu_happyrun.core.coordinates import normalize_points
++from swu_happyrun.core.models import RouteProfile
++from swu_happyrun.drivers.command import run_readonly
++
++UPSTREAM_COMMIT = "7845ff8c94fef7d0afd2bcc4fa34ad3575635f29"
++PACKAGE = "com.gpsupdater.app"
++MAX_DOCUMENT_BYTES = 74_999  # Base64url must remain within upstream's 100,000 limit.
++
++
++def _unique_keys(pairs):
++    result = {}
++    for key, value in pairs:
++        if key in result:
++            raise ValueError("duplicate_key")
++        result[key] = value
++    return result
++
++
++def export_route(route: RouteProfile, speed_mps: float) -> dict:
++    """Derive deterministic upstream JSON; no upload, device call or file write."""
++    route = RouteProfile.model_validate(route.model_dump(mode="python"))
++    if route.revision != profile_revision(route):
++        raise ValueError("route_revision_mismatch")
++    if type(speed_mps) not in (int, float) or not math.isfinite(speed_mps):
++        raise ValueError("speed_invalid")
++    speed_kph = speed_mps * 3.6
++    if not 0.5 <= speed_kph <= 500:
++        raise ValueError("speed_out_of_upstream_range")
++    points = normalize_points(route)
++    if len({(p.latitude, p.longitude) for p in points}) < 2:
++        raise ValueError("route_requires_distinct_points")
++    document = {
++        "id": route.route_id,
++        "name": "HappyRun offline preview",
++        "speedKph": speed_kph,
++        "loop": False,
++        "createdAt": 0,
++        "waypoints": [
++            {
++                "id": f"point-{index}",
++                "name": f"Point {index + 1}",
++                "latitude": point.latitude,
++                "longitude": point.longitude,
++                "stopDurationSeconds": 0,
++            }
++            for index, point in enumerate(points)
++        ],
++    }
++    if len(json.dumps(document, separators=(",", ":")).encode()) > MAX_DOCUMENT_BYTES:
++        raise ValueError("route_document_too_large")
++    return document
++
++
++def export_file(source: Path, output: Path, speed_mps: float) -> None:
++    """Write a new local private file only; never overwrite a source or result."""
++    with source.open("rb") as handle:
++        raw = handle.read(1_000_001)
++    if len(raw) > 1_000_000:
++        raise ValueError("route_input_too_large")
++    route = RouteProfile.model_validate(json.loads(raw, object_pairs_hook=_unique_keys))
++    document = export_route(route, speed_mps)
++    # Compact JSON is also the representation checked against the upstream limit.
++    data = json.dumps(document, separators=(",", ":"), allow_nan=False).encode() + b"\n"
++    fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
++    with os.fdopen(fd, "wb") as handle:
++        handle.write(data)
++        handle.flush()
++        os.fsync(handle.fileno())
++
++
++def _valid_status(record):
++    if type(record) is not dict:
++        return False
++    fields = {
++        "schemaVersion",
++        "applicationId",
++        "appVersion",
++        "versionCode",
++        "debug",
++        "tier",
++        "deviceId",
++        "mockLocationReady",
++        "simulationActive",
++        "enterprise",
++    }
++    if set(record) != fields:
++        return False
++    enterprise = record["enterprise"]
++    return (
++        type(record["schemaVersion"]) is int
++        and record["schemaVersion"] == 1
++        and record["applicationId"] == PACKAGE
++        and type(record["appVersion"]) is str
++        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}", record["appVersion"]) is not None
++        and type(record["versionCode"]) is int
++        and record["versionCode"] >= 0
++        and type(record["debug"]) is bool
++        and record["tier"] in ("free", "pro", "enterprise")
++        and type(record["deviceId"]) is str
++        and type(record["mockLocationReady"]) is bool
++        and type(record["simulationActive"]) is bool
++        and type(enterprise) is dict
++        and set(enterprise) == {"organization", "expiresAt", "active", "deviceBound"}
++        and type(enterprise["organization"]) is str
++        and type(enterprise["expiresAt"]) is int
++        and enterprise["expiresAt"] >= 0
++        and type(enterprise["active"]) is bool
++        and type(enterprise["deviceBound"]) is bool
++    )
++
++
++def inspect(adb: Path, serial: str) -> dict:
++    """Explicit single-device status query; output excludes identifiers and secrets.
++
++    Broadcast wakes the status receiver but does not start location simulation.
++    This function intentionally exposes no generic action/payload escape hatch.
++    """
++    if (
++        type(serial) is not str
++        or serial == "all"
++        or len(serial) > 256
++        or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:\[\]-]*", serial) is None
++    ):
++        raise ValueError("invalid_adb_serial")
++    raw = run_readonly(
++        Path(adb),
++        "-s",
++        serial,
++        "shell",
++        "am",
++        "broadcast",
++        "--receiver-foreground",
++        "-n",
++        f"{PACKAGE}/.enterprise.EnterpriseControlReceiver",
++        "-a",
++        f"{PACKAGE}.enterprise.GET_DEVICE_STATUS",
++        timeout=5,
++    )
++    try:
++        if len(raw) > 100_000:
++            raise ValueError
++        matches = re.findall(
++            r'^Broadcast completed: result=1, data="([A-Za-z0-9_-]+)"$', raw, re.MULTILINE
++        )
++        if len(matches) != 1 or raw.count("Broadcast completed:") != 1:
++            raise ValueError
++        encoded = matches[0]
++        decoded = base64.b64decode(
++            encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True
++        )
++        record = json.loads(decoded, object_pairs_hook=_unique_keys)
++        if not _valid_status(record):
++            raise ValueError
++    except (ValueError, TypeError, KeyError, RecursionError):
++        raise ValueError("gps_locator_status_invalid") from None
++    return {
++        "backend": "gps-locator-preview",
++        "app_version_reported": record["appVersion"],
++        "version_code_reported": record["versionCode"],
++        "reported_version_matches_reference": record["appVersion"] == "2.1.0"
++        and record["versionCode"] == 5,
++        "mock_location_appop_reported": record["mockLocationReady"],
++        "simulation_active_reported": record["simulationActive"],
++        "execution_enabled": False,
++        "fresh_location_verified": False,
++        "record_verified": False,
++        "reason_code": "device_session_protocol_required",
++    }
+diff --git a/tests/drivers/test_gps_locator.py b/tests/drivers/test_gps_locator.py
+new file mode 100644
+index 0000000..d7790f1
+--- /dev/null
++++ b/tests/drivers/test_gps_locator.py
+@@ -0,0 +1,257 @@
++"""Synthetic, offline protocol checks; never invokes a connected Android device."""
++
++import base64
++import importlib
++import json
++from pathlib import Path
++
++import pytest
++
++from swu_happyrun.cli import main
++from swu_happyrun.core.canonical import profile_revision
++from swu_happyrun.core.models import RouteProfile
++
++
++def adapter():
++    return importlib.import_module("swu_happyrun.drivers.gps_locator")
++
++
++def route(crs="WGS84"):
++    value = RouteProfile(
++        route_id="00000000-0000-4000-8000-000000000001",
++        revision="0" * 64,
++        input_crs=crs,
++        source_ref="synthetic-test",
++        points=[{"latitude": 30.0, "longitude": 110.0}, {"latitude": 30.001, "longitude": 110.001}],
++    )
++    return value.model_copy(update={"revision": profile_revision(value)})
++
++
++def status(**updates):
++    value = dict(
++        schemaVersion=1,
++        applicationId="com.gpsupdater.app",
++        appVersion="2.1.0",
++        versionCode=5,
++        debug=False,
++        tier="free",
++        deviceId="PRIVATE-ID",
++        mockLocationReady=True,
++        simulationActive=False,
++        enterprise=dict(organization="PRIVATE-ORG", expiresAt=0, active=False, deviceBound=False),
++    )
++    value.update(updates)
++    return value
++
++
++def broadcast(value):
++    data = base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
++    return f'Broadcasting: Intent {{ ... }}\nBroadcast completed: result=1, data="{data}"\n'
++
++
++def test_export_revision_crs_units_and_no_loop():
++    source = route("GCJ02")
++    result = adapter().export_route(source, 2.5)
++    assert result["speedKph"] == 9.0
++    assert result["loop"] is False
++    assert result["id"] == source.route_id
++    assert len(result["waypoints"]) == 2
++    assert result["waypoints"][0]["latitude"] != source.points[0].latitude
++    assert source.revision == profile_revision(source)
++    assert "source_ref" not in result
++
++
++@pytest.mark.parametrize("speed", [0, -1, float("nan"), float("inf"), True, "2", 140])
++def test_export_bad_speed(speed):
++    with pytest.raises(ValueError):
++        adapter().export_route(route(), speed)
++
++
++def test_export_stale_revision():
++    with pytest.raises(ValueError, match="revision"):
++        adapter().export_route(route().model_copy(update={"revision": "f" * 64}), 2)
++
++
++def test_export_degenerate():
++    value = route()
++    value = value.model_copy(update={"points": [value.points[0], value.points[0]]})
++    value = value.model_copy(update={"revision": profile_revision(value)})
++    with pytest.raises(ValueError, match="distinct"):
++        adapter().export_route(value, 2)
++
++
++def test_inspect_readonly_and_redacted(monkeypatch):
++    calls = []
++
++    def fake(path, *args, **kwargs):
++        calls.append((path, args, kwargs))
++        return broadcast(status())
++
++    module = adapter()
++    monkeypatch.setattr(module, "run_readonly", fake)
++    result = module.inspect(Path("/synthetic/adb"), "emulator-5554")
++    assert len(calls) == 1
++    assert calls[0][1] == (
++        "-s",
++        "emulator-5554",
++        "shell",
++        "am",
++        "broadcast",
++        "--receiver-foreground",
++        "-n",
++        "com.gpsupdater.app/.enterprise.EnterpriseControlReceiver",
++        "-a",
++        "com.gpsupdater.app.enterprise.GET_DEVICE_STATUS",
++    )
++    assert calls[0][2]["timeout"] == 5
++    assert result["execution_enabled"] is False
++    assert result["fresh_location_verified"] is False
++    assert result["mock_location_appop_reported"] is True
++    assert "PRIVATE" not in json.dumps(result)
++    assert "emulator" not in json.dumps(result)
++
++
++@pytest.mark.parametrize("serial", ["", "all", "a,b", "-e", "x;id", " x", "x\ny"])
++def test_no_broad_or_unsafe_serial(serial, monkeypatch):
++    module = adapter()
++    monkeypatch.setattr(module, "run_readonly", lambda *a, **kw: pytest.fail("command ran"))
++    with pytest.raises(ValueError):
++        module.inspect(Path("adb"), serial)
++
++
++@pytest.mark.parametrize(
++    "value",
++    [
++        status(schemaVersion=2),
++        status(mockLocationReady="true"),
++        status(simulationActive=1),
++        status(applicationId="other"),
++        status(versionCode=True),
++        status(appVersion="x\nsecret"),
++        status(enterprise={}),
++        [],
++        {"schemaVersion": 1},
++    ],
++)
++def test_bad_status_fails_closed(value, monkeypatch):
++    module = adapter()
++    monkeypatch.setattr(module, "run_readonly", lambda *a, **kw: broadcast(value))
++    with pytest.raises(ValueError, match="gps_locator_status_invalid"):
++        module.inspect(Path("adb"), "device1")
++
++
++@pytest.mark.parametrize(
++    "raw",
++    [
++        "Broadcast completed: result=0",
++        "PRIVATE garbage",
++        'Broadcast completed: result=1, data="!"',
++        "x" * 100001,
++    ],
++    ids=["rejected", "garbage", "invalid-base64", "oversized"],
++)
++def test_bad_wire_fails_without_raw_leak(raw, monkeypatch):
++    module = adapter()
++    monkeypatch.setattr(module, "run_readonly", lambda *a, **kw: raw)
++    with pytest.raises(ValueError) as error:
++        module.inspect(Path("adb"), "device1")
++    assert str(error.value) == "gps_locator_status_invalid"
++
++
++def test_cli_export_and_nonoverwrite(tmp_path, capsys):
++    source, output = tmp_path / "source.json", tmp_path / "preview.json"
++    source.write_text(route().model_dump_json())
++    args = [
++        "gps-locator",
++        "export-route",
++        "--route",
++        str(source),
++        "--output",
++        str(output),
++        "--speed-mps",
++        "2",
++    ]
++    assert main(args) == 0
++    result = json.loads(output.read_text())
++    assert result["speedKph"] == 7.2
++    first = output.read_bytes()
++    assert main(args) == 2
++    assert output.read_bytes() == first
++    assert "PRIVATE" not in capsys.readouterr().out
++
++
++def test_cli_no_execution_command(capsys):
++    assert main(["gps-locator", "replay"]) == 2
++    assert "usage_error" in capsys.readouterr().out
++
++
++@pytest.mark.parametrize("crs", ["WGS84", "GCJ02", "BD09"])
++def test_export_matches_existing_normalization(crs):
++    from swu_happyrun.core.coordinates import normalize_points
++
++    source = route(crs)
++    expected = normalize_points(source)
++    actual = adapter().export_route(source, 2)["waypoints"]
++    for wanted, point in zip(expected, actual, strict=True):
++        assert point["latitude"] == wanted.latitude
++        assert point["longitude"] == wanted.longitude
++        assert point["stopDurationSeconds"] == 0
++
++
++def test_output_size_budget_includes_newline(tmp_path, monkeypatch):
++    module = adapter()
++    source = tmp_path / "route.json"
++    source.write_text(route().model_dump_json())
++    result = module.export_route(route(), 2)
++    size = len(json.dumps(result, separators=(",", ":")).encode())
++    monkeypatch.setattr(module, "MAX_DOCUMENT_BYTES", size - 1)
++    with pytest.raises(ValueError, match="too_large"):
++        module.export_file(source, tmp_path / "output.json", 2)
++    assert not (tmp_path / "output.json").exists()
++
++
++def test_duplicate_status_key_rejected(monkeypatch):
++    module = adapter()
++    data = json.dumps(status()).replace(
++        '"schemaVersion": 1', '"schemaVersion": 2, "schemaVersion": 1'
++    )
++    encoded = base64.urlsafe_b64encode(data.encode()).decode().rstrip("=")
++    raw = f'Broadcast completed: result=1, data="{encoded}"'
++    monkeypatch.setattr(module, "run_readonly", lambda *a, **kw: raw)
++    with pytest.raises(ValueError, match="gps_locator_status_invalid"):
++        module.inspect(Path("adb"), "device1")
++
++
++@pytest.mark.parametrize("ready,active", [(False, False), (True, True), (False, True)])
++def test_reported_flags_never_enable_execution(ready, active, monkeypatch):
++    module = adapter()
++    monkeypatch.setattr(
++        module,
++        "run_readonly",
++        lambda *a, **kw: broadcast(status(mockLocationReady=ready, simulationActive=active)),
++    )
++    value = module.inspect(Path("adb"), "device1")
++    assert value["mock_location_appop_reported"] is ready
++    assert value["simulation_active_reported"] is active
++    assert value["execution_enabled"] is value["fresh_location_verified"] is False
++    assert value["record_verified"] is False
++
++
++def test_cli_inspect_errors_are_redacted(monkeypatch, capsys):
++    module = adapter()
++
++    def failed(*a, **kw):
++        raise RuntimeError("PRIVATE device and location")
++
++    monkeypatch.setattr(module, "run_readonly", failed)
++    assert main(["gps-locator", "inspect", "--adb", "adb", "--serial", "device1"]) == 3
++    assert "PRIVATE" not in capsys.readouterr().out
++
++
++def test_cli_export_same_path_untouched(tmp_path):
++    source = tmp_path / "source.json"
++    source.write_text(route().model_dump_json())
++    previous = source.read_bytes()
++    with pytest.raises(FileExistsError):
++        adapter().export_file(source, source, 2)
++    assert source.read_bytes() == previous
