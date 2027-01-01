@@ -2,11 +2,11 @@
 
 ## 维护者
 
-`matchallcode/swu-checkin` 由 [MatchAll（@matchallcode）](https://github.com/matchallcode) 独立维护。
+`campus-tools-swu/campus-tools` 由 [MatchAll（@matchallcode）](https://github.com/matchallcode) 独立维护。
 
-- 权威仓库：<https://github.com/matchallcode/swu-checkin>
-- Issue：<https://github.com/matchallcode/swu-checkin/issues>
-- Pull Request：<https://github.com/matchallcode/swu-checkin/pulls>
+- 权威仓库：<https://github.com/campus-tools-swu/campus-tools>
+- Issue：<https://github.com/campus-tools-swu/campus-tools/issues>
+- Pull Request：<https://github.com/campus-tools-swu/campus-tools/pulls>
 
 本仓库源自 [Sorynthia/swu-checkin](https://github.com/Sorynthia/swu-checkin)。原项目及其作者继续按 MIT 许可证获得署名。独立维护表示本 fork 有自己的路线、审查、发布、部署说明和支持边界，并不表示 fork 维护者是上游代码的原始作者。
 
@@ -30,6 +30,8 @@ Release 工作流在 PR/手动运行时只读预检同一源码的 Python 和原
 
 这是非官方社区项目，与西南大学、钉钉或原上游作者不存在隶属、背书或运营关系。学校 API 和认证页面可能随时变化，每个部署实例仍由其运行者自行负责。
 
+仓库现属于组织 **`campus-tools-swu`**：2027-01-01 由 `matchallcode/swu-checkin` transfer 并改名为 `campus-tools`，同时并入原 `swu-cli`、`swu-happyrun` 与同学的 `rebornnight/run-helper`，四仓合一、全部公开；旧地址与旧 release 链接 301 可用，目录职责见 [仓库布局](docs/repository-layout.md)。
+
 ## 许可证与署名
 
-MatchAll 自有源码、原创应用标志和界面线条图标和新的原创代码贡献采用 MatchAll 非商业源码共享许可 1.0。上游代码保留 MIT 许可及原作者署名。两份许可全文均见 [LICENSE](LICENSE)。
+MatchAll 自有源码、原创应用标志和界面线条图标和新的原创代码贡献采用 MatchAll 非商业源码共享许可 1.0。上游代码保留 MIT 许可及原作者署名。两份许可全文均见 [LICENSE](LICENSE)。`py/runhelper/` 来自同学的 [rebornnight/run-helper](https://github.com/rebornnight/run-helper)（MIT，`Copyright (c) 2026`），归属、导入方式与移植计划见 [UPSTREAM.md](py/runhelper/UPSTREAM.md)；`deploy/xgdt/` vendored 的 [Sorynthia/swu-checkin](https://github.com/Sorynthia/swu-checkin) 同样保留 MIT 署名。`rust/cli/`（原 `swu-cli`）则是 **AGPL-3.0**（`rust/cli/LICENSE`）。因此本仓库同时存在 MatchAll 非商业许可、AGPL-3.0 与 MIT 三份许可文本，**根 `LICENSE` 不代表整个仓库**，再分发时按 [仓库布局](docs/repository-layout.md) 的许可表逐目录判定。

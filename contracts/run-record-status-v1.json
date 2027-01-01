@@ -1,0 +1,90 @@
+{
+  "name": "run-record-status",
+  "version": 1,
+  "updated": "2027-01-01",
+  "purpose": "步道乐跑（api2.lptiyu.com）记录生成、上传与学校有效记录的状态契约。乐跑为手动触发，微信登录过期时人工扫码。",
+  "principle": "上传请求成功 != 学校有效记录。唯一成功终态是学校侧回查到的记录；这与打卡侧「接口返回成功但 HAS_QD 未翻」是同一类坑。",
+  "codes": [
+    {
+      "code": 0,
+      "status": "school_recorded",
+      "meaning": "回查学校/平台已存在该条有效记录",
+      "terminal_success": true,
+      "retry_next_attempt": false,
+      "resubmit_allowed": false
+    },
+    {
+      "code": 1,
+      "status": "not_logged_in",
+      "meaning": "微信登录态缺失或已过期",
+      "terminal_success": false,
+      "retry_next_attempt": false,
+      "action": "swu lpt login（人工扫码）",
+      "never_silent": true,
+      "why": "手动流程一旦静默失败就只能靠猜，必须显式报「需要扫码」。"
+    },
+    {
+      "code": 2,
+      "status": "upload_unconfirmed",
+      "meaning": "上传请求已成功，但回查尚未看到记录",
+      "terminal_success": false,
+      "retry_next_attempt": true,
+      "resubmit_allowed": false,
+      "action": "recheck_only"
+    },
+    {
+      "code": 3,
+      "status": "duplicate",
+      "meaning": "该记录平台已存在，未重复提交",
+      "terminal_success": true,
+      "retry_next_attempt": false,
+      "resubmit_allowed": false
+    },
+    {
+      "code": 4,
+      "status": "rejected",
+      "meaning": "平台拒绝该记录（配速、距离、时长或时间窗规则）",
+      "terminal_success": false,
+      "retry_next_attempt": false,
+      "resubmit_allowed": true,
+      "note": "需要人工判断轨迹参数，不是重试能解决的。"
+    },
+    {
+      "code": 5,
+      "status": "not_generated",
+      "meaning": "本地尚未生成待上传记录",
+      "terminal_success": false,
+      "retry_next_attempt": false,
+      "action": "swu lpt gen"
+    },
+    {
+      "code": 6,
+      "status": "data_error",
+      "meaning": "网络或协议异常（含解密/签名校验失败）",
+      "terminal_success": false,
+      "retry_next_attempt": true,
+      "resubmit_allowed": true
+    }
+  ],
+  "state_file": {
+    "path": "/var/lib/swu-checkin/lpt-status.json",
+    "note": "乐跑写自己的状态文件，通知器只读；不与 status.json 共用，避免两种终态互相覆盖。"
+  },
+  "deadline_reminder": {
+    "enabled": true,
+    "rule": "手动上传会被忘记：当天窗口临近截止而 lpt-status.json 仍非终态时，通知器当晚额外提醒一次（提醒而非自动上传）。"
+  },
+  "protocol_reference": {
+    "endpoint": "https://api2.lptiyu.com/v3/api.php",
+    "params": "AES-CBC（key/IV 为客户端内置常量，可环境变量覆盖）",
+    "sign": "md5(按 key 排序拼接的参数 + SIGN_KEY)",
+    "token_storage": "本地 AES-GCM 加密保存",
+    "source": "py/runhelper/protocol.py 与 py/runhelper/crypto_util.py（rebornnight/run-helper，MIT）"
+  },
+  "acceptance": [
+    "swu lpt push 只有在回查到学校有效记录时才算成功（code=0）。",
+    "code=2 时只能重查，不得重复上传。",
+    "code=1 必须给出「需要扫码」的明确提示与非零退出。",
+    "happyrun 的历史结论必须能映射进本契约：本地 completed 不等于学校 succeeded。"
+  ]
+}

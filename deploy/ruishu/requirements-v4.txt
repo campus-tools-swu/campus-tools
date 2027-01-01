@@ -1,0 +1,9 @@
+# v4 Ruishu WAF adapter runtime dependencies (deploy/ruishu/ruishu.py).
+# Locked from the production venv freeze on 2026-12-30 (aarch64 main server).
+# Install into /opt/swu-checkin-v4/venv with Python >= 3.13:
+#   /opt/swu-checkin-v4/venv/bin/pip install -r requirements-v4.txt
+playwright==1.66.1
+opencv-python-headless==5.1.0.95
+numpy==2.5.5
+ddddocr==1.6.1
+onnxruntime==1.32.0
