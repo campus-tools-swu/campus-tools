@@ -5,7 +5,7 @@
 | 文件 | 约束对象 | 谁在用 |
 | --- | --- | --- |
 | `checkin-status-v1.json` | 查寝业务码 0–6、各模式退出码、正常终态集合、两个特例（已受理待确认 / 运行锁竞争） | Rust CLI、v4 瑞数浏览器通路、纯 HTTP 主线、GitHub Actions 判定、通知器、systemd timer |
-| `run-record-status-v1.json` | 步道乐跑记录生成/上传/学校有效记录；核心是**上传成功 ≠ 学校记录** | `swu lpt`（待实现）、通知器、`py/runhelper` 内核移植 |
+| `run-record-status-v1.json` | 步道乐跑记录生成/上传/学校有效记录；核心是**上传成功 ≠ 学校记录** | `deploy/lpt`（CLI 已实现，离线测试覆盖；**线上真实上传待验收**）、通知器、`py/runhelper` 内核移植 |
 
 ## 规则
 

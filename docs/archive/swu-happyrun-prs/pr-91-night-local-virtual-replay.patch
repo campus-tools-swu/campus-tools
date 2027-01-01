@@ -1,0 +1,2978 @@
+diff --git a/docs/virtual-replay.md b/docs/virtual-replay.md
+new file mode 100644
+index 0000000..c6c6d68
+--- /dev/null
++++ b/docs/virtual-replay.md
+@@ -0,0 +1,224 @@
++# Local MuMu virtual route playback
++
++This is an explicitly local tool, independent of remote JobSpec and school rules.
++It never logs into Budao, starts/finishes a school run, uploads a record, or claims
++school acceptance. `record_verified` is always false. Only an isolated instance
++without personal data is eligible for the opt-in device path.
++
++## Delivery and evidence limits
++
++The route/controller implementation is tested with synthetic adapters. The real
++entry point imports `MuMuNative684` and `OwnProbe`, never FakeDriver or a
++`for_synthetic_testing` adapter. Install the matching N1/N2/N3 candidate together;
++missing native modules produce `replay_native_adapter_unavailable`.
++
++At this delivery, vendor write acknowledgment and queue/stop semantics still
++lack accepted MuMu 6.8.4.0 evidence. The N1 native implementation runs the exact
++bounded command but returns `write_ack_unconfirmed` even for exit zero, and
++permanently refuses further writes. Stop remains `stop_unconfirmed`. Therefore
++this delivery is **not yet a demonstrated usable trajectory on MuMu**. Synthetic
++controller tests, actual own-probe readings, native command delivery, and school
++records remain separate claims. Do not replace those errors with success or
++pass a `verified=true` switch. A single-point uncertain command must not be
++retried automatically; use the independent own-probe readback entry to inspect
++it, then obtain the missing vendor/process/queue evidence locally.
++
++## Preview: no processes and no journal writes
++
++Use an existing local OSM RouteProfile JSON. Do not rescrape or enter an invented
++campus boundary. A route needs its actual `route_id`, content `revision`, explicit
++`input_crs`, points and source reference. The revision is recomputed with the
++existing profile canonicalization. Unknown fields, duplicate keys, oversized
++files, a mismatched revision, zero-length routes, non-finite inputs and ambiguous
++antimeridian segments are rejected. WGS84/GCJ02/BD09 normalization remains the
++existing offline calculation; this is not a device-calibration claim.
++
++```powershell
++python -m swu_happyrun.cli mumu replay --instance 0 `
++  --route C:\Private\routes\chosen-route.json --speed-mps 2 --duration-seconds 30
++```
++
++The numbers are explicit example trial parameters, not SWU requirements. Preview
++reports `processes_started: 0`, distance and bounded duration. It does not import
++the native/probe adapters, launch ADB/MuMu, create a journal, or verify a device.
++The source route stays local and source_ref is never fetched.
++
++`--duration-seconds` caps active route playback. A short trial uses a prefix;
++it never jumps to the route endpoint or reports that the entire route was
++traversed. Paused time is excluded. There are no loops, jitter or queued missed
++points. A late tick samples at most one current position; at the hard cutoff it
++only stops and emits no overdue position. Normal school RouteExecution
++construction still checks every SchoolProfile rule as before.
++
++## First controlled point: no calibration prerequisite
++
++Before trajectory playback, Codex may use the separate one-point experiment
++entry to collect the actual vendor coordinate semantics. It is not the replay
++success path and does not infer CRS. The input file contains only the explicit
++raw `latitude` and `longitude` vendor numbers chosen locally; the encoder performs
++no WGS84/GCJ02 compensation. Do not put real points into repository fixtures.
++
++```powershell
++python -m swu_happyrun.cli mumu probe-point --instance 0 --point C:\Private\target.json
++```
++
++Without `--execute-virtual-probe`, this is zero-process preview. Only after Codex
++has reviewed the isolated instance's execution conditions and the currently
++unknown vendor stop/queue semantics, the one-shot entry is:
++
++```powershell
++python -m swu_happyrun.cli mumu probe-point --instance 0 `
++  --point C:\Private\target.json --duration-ms 1000 `
++  --execute-virtual-probe --isolated-no-personal-data `
++  --manager '<verified manager path>' --adb '<verified adb path>' `
++  --serial '<reviewed serial>' --binding C:\Private\current-binding.json `
++  --device-id '<same registered device UUID>' --journal C:\Private\agent.sqlite `
++  --private-output C:\Private\new-point-evidence.json
++```
++
++This takes the same device lock and persists intent/reservation before the one
++command. Only the exact `write_ack_unconfirmed` result together with native
++`CommandDelivery.command_completed` evidence permits one independent own-probe
++readback. Timeout, missing receipt or process/pipe cleanup uncertainty does not
++permit observation. The writer remains permanently closed; there is no retry.
++`command_status`, `observation_status` and `stop_status` are separate output fields.
++Raw input and readback go only to the explicitly requested, exclusively created
++private output file, with `coordinate_semantics: raw_vendor_unverified`.
++
++Every executed experiment retains an unresolved reservation, even if readback
++matches. It does not create calibration, prove stop, or enable replay. A second
++point is refused until actual stop/queue and observation cleanup evidence can
++resolve the previous operation. With the current unknown native stop semantics,
++that is a concrete Codex acceptance blocker; do not delete the reservation,
++switch device IDs, or use another journal to force the second experiment.
++
++## Explicit execution inputs
++
++Install the reviewed wheel with its agent extra in an ordinary-user environment.
++No administrator, Root, TLS changes or permission grants are performed by this
++script. SelfProbe app/test APKs must be the same reviewed source/signature pair;
++the user grants precise location permission themselves when required.
++
++Supply all of:
++
++- Exact manager and ADB executable paths and selected instance/serial.
++- `--device-id`: the same registered device UUID used by agents for this instance.
++- `--journal`: the same private agent journal directory used by every local
++  producer for this device. Different IDs/directories do not prove different
++  physical instances and would defeat shared exclusion; never use them to bypass
++  an unresolved session. Shared process exclusion reuses RunJournal.device_lock.
++- `--binding`: a fresh local-review observation accepted by resolve_binding,
++  with host 6.8.4.0, actual engine/app versions, boot identity, instance/ADB mapping
++  and exactly one matching display/task. For OwnProbe the package must be
++  `org.happyrun.app`, not Budao. The file is rechecked and the actual device boot
++  ID is read before each adapter operation. Refresh through actual local review
++  when it expires; never update only its timestamp.
++- `--calibration`: local JSON serialization of the existing CalibrationRecord
++  and CalibrationSample fields, not a new wire contract. It must have channel
++  `location`, input CRS `WGS84`, exact original binding.digest, matching
++  host/engine/app versions, explicit aware observed_at/expires_at and a declared
++  finite error budget in meters. `samples` contains at least two distinct,
++  asymmetric controlled `target`/`observed` GeoPoints and each `observed_crs`.
++  Targets are the actual controlled N1 single-point inputs, observations come
++  from the accepted N2 private readbacks. The serializer must use the original
++  observation digest (not OwnProbe's stable identity_digest). Keep raw targets
++  and observations private; do not commit or attach them to an issue.
++
++Minimal evidence collection is N1's locally reviewed single-point command,
++then `scripts/check_mumu_virtual_channel.py --channel location
++--observe-own-channel --isolated-no-personal-data --adb <PATH>
++--binding <LOCAL> --private-output <NEW-LOCAL-FILE>`, for each of two targets.
++This gathers samples only; it does not prove vendor acknowledgment or stop
++semantics. Validate the supplied CalibrationRecord against that original binding
++before use. N2's gravity samples do not enable gyro or steps. The `values` order
++for location readback is latitude, longitude; Android elapsedRealtime is never
++subtracted from the host monotonic clock.
++
++```powershell
++.\scripts\start_mumu_virtual_replay.ps1 -Instance 0 `
++  -Route C:\Private\routes\chosen-route.json -SpeedMps 2 -DurationSeconds 30 `
++  -ExecuteVirtualReplay -IsolatedNoPersonalData `
++  -Manager 'C:\Program Files\Netease\MuMu\nx_main\MuMuManager.exe' `
++  -Adb 'C:\Private\verified-tools\adb.exe' -Serial '<locally reviewed serial>' `
++  -Binding C:\Private\current-binding.json -Calibration C:\Private\location-calibration.json `
++  -DeviceId '<same registered device UUID>' -Journal C:\Private\agent.sqlite
++```
++
++Executable paths are examples; use paths actually verified on this host. The
++PowerShell wrapper builds an argument array and invokes Python without a shell
++command string. Its default without ExecuteVirtualReplay remains preview.
++
++## Controls and output
++
++After a confirmed initial write/readback, type `pause`, `resume`, `stop` or
++`progress`, followed by Enter. EOF is a stop request. Ctrl+C/SIGTERM requests
++controlled stop. `--no-interactive` (PowerShell `-NoInteractive`) runs until the
++explicit time budget; signals still stop it. A pause invalidates the generation
++before stopping the writer. It only reports paused after native stop confirms.
++Resume is an explicit in-process action and creates a new generation/writer only
++after confirmed pause. Cancel/lease loss cannot be downgraded to pause.
++
++The owner thread alone handles journal, route and adapter calls. The input
++thread only queues controls and sets a fast halt latch; old callbacks cannot
++write after pause/cancel. A request during I/O waits only for the adapters' bounded
++operations. Native write budgets are at most five seconds and additionally
++clamped by the remaining route budget. N2 observation/cleanup has its own finite
++budget, so shutdown feedback can take longer than one sample interval. A failed
++or unconfirmed cleanup is visible, never reported as stopped.
++
++Output contains progress and fixed error codes, never continuous coordinates,
++serial, nonce, private paths, raw command output or school records. `distance_m`
++and `elapsed_seconds` describe the sampled route clock; `last_confirmed_distance_m`
++is the latest position with native acknowledgment and matching own-probe
++readback. `route_finished` is true only when that confirmed point is the endpoint.
++A cutoff reason does not imply the last emitted point reached the cutoff.
++`stop_confirmed` is independent of readback success; a stationary reading or a
++closed listener alone cannot confirm the vendor queue and all producers stopped.
++
++## Durable intent and crash recovery
++
++Before the first write, the tool persists a per-device unresolved marker and
++RunJournal start intent. It holds the existing device lock while it owns the
++session. Every final native write gate checks generation, cancellation,
++authorization, current calibration and durable intent again. Write/readback
++errors are never retried automatically. A marker remains after process loss,
++failed stop or close-without-stop; a new start is refused even after OS locks are
++released. The shared RunJournal gate also blocks an unchanged AgentRunner from
++claiming or starting a remote job for that same device. Corrupt, unknown-owner,
++duplicate-key and symlink reservation files fail closed. The opaque recovery
++permit is bound to the held journal/device/session and can only stop, never write. Do not delete the marker/journal or use a different device ID to retry.
++
++Recovery does not need the old route or calibration. It may only inspect the
++existing unresolved state and attempt stop; it never calls write_location/start
++or automatically replays a route:
++
++```powershell
++.\scripts\start_mumu_virtual_replay.ps1 -Instance 0 -RecoverStop `
++  -ExecuteVirtualReplay -IsolatedNoPersonalData `
++  -Manager '<verified manager path>' -Adb '<verified adb path>' -Serial '<reviewed serial>' `
++  -Binding C:\Private\current-binding.json -DeviceId '<same registered device UUID>' `
++  -Journal C:\Private\agent.sqlite
++```
++
++Before each observation, `probe_pending` is persisted. Only the complete sample
++call, including listener/private-file cleanup, clears it. A timeout or cleanup
++failure therefore survives process restart; native stop alone cannot release
++that reservation. N2 currently has no independently verified cleanup recovery
++API, so these cases require local inspection and remain unconfirmed.
++
++A fresh native instance's empty in-memory process set is not recovery evidence.
++With the current unknown queue/stop semantics this remains stop_unconfirmed and
++the durable reservation is retained. Only a later genuinely confirmed stop can
++release it for a separately requested new session. A normal quit before adapters
++exist does not invent an uncertain device action or overwrite another owner's
++marker. A quit after possible side effects always prints the stop result.
++
++## Independent acceptance still required
++
++Codex owns Windows/PowerShell ordinary-user installation, exact N1 ACK/queue
++semantics, APK signature/source pairing, actual two-target calibration, and then
++single-point/30-second prefix trials, pause/resume/stop, interruption, stale
++binding/boot rejection and duplicate-launch refusal. No such actions run in
++cloud tests. Record final immutable candidate SHA, command, platform, exit code
++and unverified stages separately. School login/rules/screens and this run's valid
++record remain separate B-level prerequisites.
+diff --git a/scripts/start_mumu_virtual_replay.ps1 b/scripts/start_mumu_virtual_replay.ps1
+new file mode 100644
+index 0000000..03a1012
+--- /dev/null
++++ b/scripts/start_mumu_virtual_replay.ps1
+@@ -0,0 +1,46 @@
++# Ordinary-user entry; preview is the default. Never changes Root or system settings.
++[CmdletBinding()]
++param(
++    [Parameter(Mandatory=$true)][string]$Instance,
++    [string]$Route,
++    [double]$SpeedMps,
++    [double]$DurationSeconds,
++    [string]$Python = "python",
++    [string]$Manager,
++    [string]$Adb,
++    [string]$Serial,
++    [string]$Binding,
++    [string]$Calibration,
++    [string]$DeviceId,
++    [string]$Journal = "local/agent.sqlite",
++    [switch]$ExecuteVirtualReplay,
++    [switch]$IsolatedNoPersonalData,
++    [switch]$RecoverStop,
++    [switch]$NoInteractive
++)
++$ErrorActionPreference = "Stop"
++$arguments = @("-m", "swu_happyrun.cli", "mumu", "replay", "--instance", $Instance)
++if ($RecoverStop) {
++    $arguments += "--recover-stop"
++} else {
++    if (-not $Route -or $SpeedMps -le 0 -or $DurationSeconds -le 0) {
++        throw "Provide Route, positive SpeedMps and positive DurationSeconds."
++    }
++    $arguments += @("--route", $Route, "--speed-mps",
++        $SpeedMps.ToString([Globalization.CultureInfo]::InvariantCulture),
++        "--duration-seconds", $DurationSeconds.ToString([Globalization.CultureInfo]::InvariantCulture))
++}
++if ($ExecuteVirtualReplay) {
++    if (-not $IsolatedNoPersonalData) { throw "Explicit isolated-instance confirmation is required." }
++    if (-not $Manager -or -not $Adb -or -not $Serial -or -not $Binding -or -not $DeviceId) {
++        throw "Execution needs Manager, Adb, Serial, Binding and the registered DeviceId."
++    }
++    if (-not $RecoverStop -and -not $Calibration) { throw "Execution needs local Calibration." }
++    $arguments += @("--execute-virtual-replay", "--isolated-no-personal-data", "--manager", $Manager,
++        "--adb", $Adb, "--serial", $Serial, "--binding", $Binding,
++        "--device-id", $DeviceId, "--journal", $Journal)
++    if ($Calibration) { $arguments += @("--calibration", $Calibration) }
++}
++if ($NoInteractive) { $arguments += "--no-interactive" }
++& $Python @arguments
++exit $LASTEXITCODE
+diff --git a/src/swu_happyrun/agent/journal.py b/src/swu_happyrun/agent/journal.py
+index 55f6add..772a5eb 100644
+--- a/src/swu_happyrun/agent/journal.py
++++ b/src/swu_happyrun/agent/journal.py
+@@ -1,11 +1,12 @@
+ """Durable, token-free intent journal and process-scoped device exclusion."""
+ 
+ import hashlib
++import json
+ import os
+ import sqlite3
+ from contextlib import contextmanager
+ from pathlib import Path
+-from uuid import uuid4
++from uuid import UUID, uuid4
+ 
+ 
+ class UnsafeReplay(RuntimeError):
+@@ -14,6 +15,8 @@ class UnsafeReplay(RuntimeError):
+ 
+ class RunJournal:
+     def __init__(self, path: Path):
++        self._device_owners = {}
++        self._replay_reservations = {}
+         self.path = Path(path)
+         self.path.parent.mkdir(parents=True, exist_ok=True)
+         self._db = sqlite3.connect(self.path, timeout=5)
+@@ -78,6 +81,22 @@ def stop_ack_intent(self, job_id: str, fence: int, revision: int) -> str:
+ 
+     @contextmanager
+     def device_lock(self, device_id: str):
++        """All producers reject a prior unresolved local playback reservation."""
++        with self._device_lock(device_id, recovery=False):
++            yield
++
++    @contextmanager
++    def replay_recovery_lock(self, device_id: str):
++        """Internal stop-only scope; no caller-provided bypass token is accepted.
++
++        The yielded opaque capability can only mark this exact reservation
++        uncertain/stopped. It cannot verify a write or create an active intent.
++        """
++        with self._device_lock(device_id, recovery=True) as permit:
++            yield permit
++
++    @contextmanager
++    def _device_lock(self, device_id: str, *, recovery: bool):
+         # Same private journal directory must be used by all agents for a host.
+         name = hashlib.sha256(device_id.encode()).hexdigest()
+         lock_path = self.path.parent / f"device-{name}.lock"
+@@ -99,8 +118,23 @@ def device_lock(self, device_id: str):
+             except OSError:
+                 raise UnsafeReplay("device already locked") from None
+             try:
+-                yield
++                if device_id in self._device_owners:
++                    raise UnsafeReplay("device already locked")
++                self._device_owners[device_id] = object()
++                marker = self.read_replay_reservation(device_id)
++                if recovery:
++                    if marker is None or marker["status"] == "stopped":
++                        raise UnsafeReplay("replay recovery not needed")
++                    permit = _ReplayReservation(self, device_id, marker, recovery_only=True)
++                    self._replay_reservations[device_id] = permit
++                else:
++                    if marker is not None and marker["status"] != "stopped":
++                        raise UnsafeReplay("replay_recovery_requires_stop")
++                    permit = None
++                yield permit
+             finally:
++                self._device_owners.pop(device_id, None)
++                self._replay_reservations.pop(device_id, None)
+                 if os.name == "nt":
+                     import msvcrt
+ 
+@@ -110,3 +144,155 @@ def device_lock(self, device_id: str):
+                     import fcntl
+ 
+                     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
++
++    def _reservation_path(self, device_id):
++        digest = hashlib.sha256(device_id.encode()).hexdigest()
++        return self.path.parent / f"replay-{digest}.json"
++
++    def read_replay_reservation(self, device_id):
++        """Read strictly only after the shared device OS lock is held."""
++        if device_id not in self._device_owners:
++            raise UnsafeReplay("device lock required")
++        path = self._reservation_path(device_id)
++
++        def unique(pairs):
++            result = {}
++            for key, value in pairs:
++                if key in result:
++                    raise ValueError
++                result[key] = value
++            return result
++
++        try:
++            # lstat also sees a dangling symlink, unlike exists().
++            import stat
++
++            try:
++                metadata = path.lstat()
++            except FileNotFoundError:
++                return None
++            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 4096:
++                raise ValueError
++            value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
++            if (
++                type(value) is not dict
++                or set(value)
++                != {
++                    "schema",
++                    "owner",
++                    "device_digest",
++                    "session_id",
++                    "status",
++                    "generation",
++                    "probe_pending",
++                }
++                or type(value["schema"]) is not int
++                or value["schema"] != 1
++                or value["owner"] != "local_virtual_replay"
++                or value["device_digest"] != hashlib.sha256(device_id.encode()).hexdigest()
++                or value["status"] not in {"active", "stopped", "uncertain"}
++                or not isinstance(value["session_id"], str)
++                or str(UUID(value["session_id"])) != value["session_id"]
++                or type(value["generation"]) is not int
++                or value["generation"] < 1
++                or type(value["probe_pending"]) is not bool
++                or (value["status"] == "stopped" and value["probe_pending"])
++            ):
++                raise ValueError
++            return value
++        except (OSError, ValueError, TypeError, AttributeError):
++            raise UnsafeReplay("replay_journal_invalid") from None
++
++    def reserve_replay(self, device_id, session_id, *, generation):
++        if device_id not in self._device_owners or device_id in self._replay_reservations:
++            raise UnsafeReplay("device reservation owner required")
++        current = self.read_replay_reservation(device_id)
++        if current is not None and current["status"] != "stopped":
++            raise UnsafeReplay("replay_recovery_requires_stop")
++        if (
++            not isinstance(session_id, str)
++            or str(UUID(session_id)) != session_id
++            or type(generation) is not int
++            or generation != 1
++        ):
++            raise ValueError("invalid replay reservation")
++        value = {
++            "schema": 1,
++            "owner": "local_virtual_replay",
++            "device_digest": hashlib.sha256(device_id.encode()).hexdigest(),
++            "session_id": session_id,
++            "status": "active",
++            "generation": generation,
++            "probe_pending": False,
++        }
++        self._write_reservation(device_id, value)
++        permit = _ReplayReservation(self, device_id, value, recovery_only=False)
++        self._replay_reservations[device_id] = permit
++        return permit
++
++    def _check_reservation_permit(self, permit):
++        if (
++            not isinstance(permit, _ReplayReservation)
++            or permit.journal is not self
++            or permit.device_id not in self._device_owners
++            or self._replay_reservations.get(permit.device_id) is not permit
++            or self.read_replay_reservation(permit.device_id) != permit.marker
++        ):
++            raise UnsafeReplay("device reservation owner mismatch")
++
++    def verify_replay(self, permit, *, generation):
++        self._check_reservation_permit(permit)
++        if (
++            permit.recovery_only
++            or permit.marker["status"] != "active"
++            or permit.marker["generation"] != generation
++        ):
++            raise UnsafeReplay("replay write forbidden")
++
++    def update_replay(self, permit, *, generation, status, probe_pending=None):
++        self._check_reservation_permit(permit)
++        if probe_pending is None:
++            probe_pending = permit.marker["probe_pending"]
++        if (
++            status not in {"active", "stopped", "uncertain"}
++            or type(generation) is not int
++            or generation not in {permit.marker["generation"], permit.marker["generation"] + 1}
++            or type(probe_pending) is not bool
++            or (permit.recovery_only and status == "active")
++            or (permit.recovery_only and permit.marker["probe_pending"] and not probe_pending)
++            or (status == "stopped" and probe_pending)
++        ):
++            raise UnsafeReplay("replay reservation transition forbidden")
++        value = dict(
++            permit.marker, generation=generation, status=status, probe_pending=probe_pending
++        )
++        self._write_reservation(permit.device_id, value)
++        permit.marker = value
++
++    def _write_reservation(self, device_id, value):
++        path = self._reservation_path(device_id)
++        temporary = path.with_suffix(".tmp-" + str(uuid4()))
++        try:
++            with temporary.open("x", encoding="utf-8") as handle:
++                json.dump(value, handle, separators=(",", ":"))
++                handle.flush()
++                os.fsync(handle.fileno())
++            os.replace(temporary, path)
++            if os.name != "nt":
++                descriptor = os.open(path.parent, os.O_RDONLY)
++                try:
++                    os.fsync(descriptor)
++                finally:
++                    os.close(descriptor)
++        finally:
++            temporary.unlink(missing_ok=True)
++
++
++class _ReplayReservation:
++    """Process-local identity capability; serialized strings cannot stand in for it."""
++
++    def __init__(self, journal, device_id, marker, *, recovery_only):
++        self.journal = journal
++        self.device_id = device_id
++        self.marker = marker
++        self.recovery_only = recovery_only
+diff --git a/src/swu_happyrun/cli.py b/src/swu_happyrun/cli.py
+index fd1a991..a26e4ba 100644
+--- a/src/swu_happyrun/cli.py
++++ b/src/swu_happyrun/cli.py
+@@ -38,6 +38,37 @@ def _parser():
+     doctor.add_argument("--samples", action="store_true", help="Optional read-only Android samples")
+     for arg in ["manager", "index", "adb", "serial", "package"]:
+         doctor.add_argument("--" + arg)
++    mumu = commands.add_parser("mumu")
++    mumu_actions = mumu.add_subparsers(dest="operation", required=True)
++    replay = mumu_actions.add_parser("replay")
++    replay.add_argument("--instance", required=True)
++    replay.add_argument("--route", type=Path)
++    replay.add_argument("--speed-mps", type=float)
++    replay.add_argument("--duration-seconds", type=float)
++    replay.add_argument("--execute-virtual-replay", action="store_true")
++    replay.add_argument("--isolated-no-personal-data", action="store_true")
++    replay.add_argument("--recover-stop", action="store_true")
++    replay.add_argument(
++        "--no-interactive",
++        action="store_true",
++        help="Run to the explicit duration limit; Ctrl+C still stops",
++    )
++    for option in ("manager", "adb", "binding", "calibration"):
++        replay.add_argument("--" + option, type=Path)
++    replay.add_argument("--serial")
++    replay.add_argument("--device-id")
++    replay.add_argument("--journal", type=Path, default=Path("local/agent.sqlite"))
++    probe_point = mumu_actions.add_parser("probe-point")
++    probe_point.add_argument("--instance", required=True)
++    probe_point.add_argument("--point", type=Path, required=True)
++    probe_point.add_argument("--duration-ms", type=int, default=1000)
++    probe_point.add_argument("--execute-virtual-probe", action="store_true")
++    probe_point.add_argument("--isolated-no-personal-data", action="store_true")
++    for option in ("manager", "adb", "binding", "private-output"):
++        probe_point.add_argument("--" + option, type=Path)
++    probe_point.add_argument("--serial")
++    probe_point.add_argument("--device-id")
++    probe_point.add_argument("--journal", type=Path, default=Path("local/agent.sqlite"))
+     profiles = commands.add_parser("profiles")
+     checks = profiles.add_subparsers(dest="operation", required=True)
+     check = checks.add_parser("check")
+@@ -118,6 +149,99 @@ def _parser():
+     return parser
+ 
+ 
++def _mumu_probe_point(args):
++    from swu_happyrun.core.clock import SystemClock
++    from swu_happyrun.core.models import GeoPoint
++    from swu_happyrun.drivers.base import DriverError
++    from swu_happyrun.drivers.mumu.probe_point import run_probe_point_cli
++    from swu_happyrun.drivers.mumu.virtual_replay import read_private_json
++
++    if not args.instance.isdecimal() or not 1 <= args.duration_ms <= 5000:
++        raise UsageError("invalid point observation parameters")
++    point = GeoPoint.model_validate(read_private_json(args.point))
++    if not args.execute_virtual_probe:
++        _emit(
++            {
++                "status": "preview",
++                "processes_started": 0,
++                "coordinate_semantics": "raw_vendor_unverified",
++                "record_verified": False,
++            }
++        )
++        return 0
++    if not args.isolated_no_personal_data or not all(
++        (args.manager, args.adb, args.serial, args.binding, args.device_id)
++    ):
++        _emit({"status": "blocked", "reason_code": "probe_local_evidence_missing"})
++        return 2
++    UUID(args.device_id)
++    try:
++        return run_probe_point_cli(args, point=point, clock=SystemClock(), emit=_emit)
++    except DriverError as error:
++        _emit({"status": "blocked", "reason_code": error.reason_code, "record_verified": False})
++        return 3
++
++
++def _mumu_replay(args):
++    from swu_happyrun.core.clock import SystemClock
++    from swu_happyrun.core.route import RouteExecution
++    from swu_happyrun.drivers.base import DriverError
++    from swu_happyrun.drivers.mumu.virtual_replay import read_private_json, run_local_cli
++
++    if not args.instance.isdecimal():
++        raise UsageError("invalid instance")
++    clock = SystemClock()
++    execution = None
++    if not args.recover_stop:
++        if args.route is None or args.speed_mps is None or args.duration_seconds is None:
++            raise UsageError("explicit route, speed and duration are required")
++        route = RouteProfile.model_validate(read_private_json(args.route))
++        execution = RouteExecution.for_local_replay(
++            route,
++            speed_mps=args.speed_mps,
++            maximum_duration_seconds=args.duration_seconds,
++            clock=clock,
++        )
++    if not args.execute_virtual_replay:
++        _emit(
++            {
++                "status": "preview",
++                "processes_started": 0,
++                "route_distance_m": execution.total_distance_m if execution else None,
++                "duration_seconds": execution.duration_seconds if execution else None,
++                "record_verified": False,
++                "device_verified": False,
++                "next_action": "explicit_execution_and_local_evidence_required",
++            }
++        )
++        return 0
++    if not args.isolated_no_personal_data:
++        raise UsageError("isolated instance confirmation is required")
++    required = (args.manager, args.adb, args.serial, args.binding, args.device_id)
++    if not all(required) or (not args.recover_stop and not args.calibration):
++        _emit(
++            {
++                "status": "blocked",
++                "reason_code": "replay_local_evidence_missing",
++                "record_verified": False,
++            }
++        )
++        return 2
++    UUID(args.device_id)
++    try:
++        return run_local_cli(args, execution=execution, clock=clock, emit=_emit)
++    except DriverError as error:
++        _emit(
++            {
++                "status": "needs_attention",
++                "reason_code": error.reason_code,
++                "stop_confirmed": False,
++                "record_verified": False,
++            }
++        )
++        return 3
++
++
+ def _token(name):
+     value = os.environ.get(name, "")
+     if not value.strip():
+@@ -126,6 +250,8 @@ def _token(name):
+ 
+ 
+ def _execute(args):
++    if args.command == "mumu":
++        return _mumu_probe_point(args) if args.operation == "probe-point" else _mumu_replay(args)
+     if args.command == "doctor":
+         if args.backend == "android":
+             if not args.adb:
+diff --git a/src/swu_happyrun/core/route.py b/src/swu_happyrun/core/route.py
+index c5d5040..1e242bc 100644
+--- a/src/swu_happyrun/core/route.py
++++ b/src/swu_happyrun/core/route.py
+@@ -10,6 +10,7 @@
+ from bisect import bisect_right
+ from dataclasses import dataclass
+ 
++from swu_happyrun.core.canonical import profile_revision
+ from swu_happyrun.core.clock import Clock, SystemClock
+ from swu_happyrun.core.coordinates import normalize_points
+ from swu_happyrun.core.geo import distance_between_points_m, validate_route
+@@ -48,8 +49,6 @@ def __init__(
+         reasons = validate_route(route, school)
+         if reasons:
+             raise ValueError(reasons[0])
+-        self._route = RouteProfile.model_validate(route.model_dump(mode="python"))
+-        self._points = normalize_points(self._route)
+         rules = dict(school.rules)
+         if (
+             type(speed_mps) not in (int, float)
+@@ -58,6 +57,48 @@ def __init__(
+             or speed_mps < rules["minimum_speed_mps"]
+         ):
+             raise ValueError("invalid_route_speed")
++        self._initialize(route, speed_mps=speed_mps, clock=clock)
++        if self.duration_seconds > rules["maximum_duration_seconds"]:
++            raise ValueError("duration_exceeds_maximum")
++
++    @classmethod
++    def for_local_replay(
++        cls,
++        route: RouteProfile,
++        *,
++        speed_mps: float,
++        maximum_duration_seconds: float,
++        clock: Clock,
++    ) -> "RouteExecution":
++        """Bounded local prefix playback, without any school-rule assertion.
++
++        The explicit time budget caps *active* playback. A prefix stops at that
++        budget without jumping to the route endpoint or claiming completion.
++        The ordinary constructor retains all SchoolProfile validation.
++        """
++        for value, reason in (
++            (speed_mps, "invalid_route_speed"),
++            (maximum_duration_seconds, "invalid_route_duration"),
++        ):
++            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
++                raise ValueError(reason)
++        route = RouteProfile.model_validate(route.model_dump(mode="python"))
++        if route.revision != profile_revision(route):
++            raise ValueError("route_revision_mismatch")
++        points = normalize_points(route)
++        if any(
++            abs(b.longitude - a.longitude) >= 180 for a, b in zip(points, points[1:], strict=False)
++        ):
++            raise ValueError("unsupported_antimeridian_segment")
++        result = cls.__new__(cls)
++        result._initialize(route, speed_mps=speed_mps, clock=clock)
++        result.maximum_duration_seconds = float(maximum_duration_seconds)
++        result.duration_seconds = min(result.duration_seconds, maximum_duration_seconds)
++        return result
++
++    def _initialize(self, route: RouteProfile, *, speed_mps: float, clock: Clock | None):
++        self._route = RouteProfile.model_validate(route.model_dump(mode="python"))
++        self._points = normalize_points(self._route)
+         self._speed = float(speed_mps)
+         self.segment_distances = tuple(
+             distance_between_points_m(a, b)
+@@ -69,11 +110,9 @@ def __init__(
+         self._cumulative = tuple(cumulative)
+         self.total_distance_m = cumulative[-1]
+         self.duration_seconds = self.total_distance_m / self._speed
+-        if (
+-            not math.isfinite(self.duration_seconds)
+-            or self.duration_seconds > rules["maximum_duration_seconds"]
+-        ):
+-            raise ValueError("duration_exceeds_maximum")
++        if not math.isfinite(self.duration_seconds) or self.duration_seconds <= 0:
++            raise ValueError("invalid_route_duration")
++        self._full_duration_seconds = self.duration_seconds
+         self._clock = clock or SystemClock()
+         self._state = "ready"
+         self._last: float | None = None
+@@ -133,7 +172,9 @@ def tick(self, *, now: float | None = None) -> RouteProgress:
+                 raise ValueError("invalid_monotonic_time")
+             self._elapsed = min(elapsed, self.duration_seconds)
+             if self._elapsed >= self.duration_seconds:
+-                self._state = "completed"
++                self._state = (
++                    "completed" if self._elapsed >= self._full_duration_seconds else "stopped"
++                )
+         self._last = value
+         return self.snapshot
+ 
+diff --git a/src/swu_happyrun/drivers/mumu/probe_point.py b/src/swu_happyrun/drivers/mumu/probe_point.py
+new file mode 100644
+index 0000000..b999eda
+--- /dev/null
++++ b/src/swu_happyrun/drivers/mumu/probe_point.py
+@@ -0,0 +1,175 @@
++"""One explicit raw vendor point plus independent own-APK observation.
++
++This experiment neither needs nor creates calibration, never retries a write,
++and never releases its unresolved reservation or enables trajectory playback.
++"""
++
++import json
++import math
++import os
++from dataclasses import asdict
++from uuid import uuid4
++
++from swu_happyrun.agent.journal import RunJournal, UnsafeReplay
++from swu_happyrun.drivers.base import DriverError
++from swu_happyrun.drivers.command import ProbeError, run_readonly
++from swu_happyrun.drivers.mumu.binding import resolve_binding
++from swu_happyrun.drivers.mumu.virtual_replay import read_private_json
++
++
++def run_probe_point_cli(args, *, point, clock, emit):
++    from swu_happyrun.agent.lifecycle import Shutdown
++
++    try:
++        from swu_happyrun.drivers.mumu.native_684 import MuMuNative684
++        from swu_happyrun.drivers.mumu.own_probe import OwnProbe
++    except ImportError:
++        raise DriverError("replay_native_adapter_unavailable") from None
++
++    if args.private_output is not None and (
++        args.private_output.exists() or args.private_output.is_symlink()
++    ):
++        raise DriverError("private_output_exists")
++
++    binding = resolve_binding(
++        instance_index=args.instance,
++        adb_serial=args.serial,
++        observation=read_private_json(args.binding),
++        now=clock.utcnow(),
++    )
++    shutdown = Shutdown()
++    report = {
++        "status": "needs_attention",
++        "command_status": "not_attempted",
++        "observation_status": "not_attempted",
++        "stop_status": "not_attempted",
++        "sample_count": 0,
++        "private_evidence_saved": False,
++        "replay_enabled": False,
++        "record_verified": False,
++    }
++    native = None
++    permit = None
++    session_id = str(uuid4())
++    # Local experiment budget only. Native writes are separately capped to 5s.
++    deadline = clock.monotonic() + 45.0
++
++    def binding_check():
++        binding.assert_current(read_private_json(args.binding), now=clock.utcnow())
++        boot = run_readonly(
++            args.adb,
++            "-s",
++            args.serial,
++            "shell",
++            "cat",
++            "/proc/sys/kernel/random/boot_id",
++            timeout=5,
++        ).strip()
++        if boot != binding.boot_id:
++            raise DriverError("binding_changed")
++
++    with RunJournal(args.journal) as journal, shutdown.signals():
++        try:
++            with journal.device_lock(args.device_id):
++                permit = journal.reserve_replay(args.device_id, session_id, generation=1)
++                journal.record_intent(session_id, 1, "start")
++
++                def check():
++                    shutdown.check()
++                    journal.verify_replay(permit, generation=1)
++                    if not journal.has_intent(session_id, "start"):
++                        raise DriverError("replay_intent_missing")
++                    now = clock.monotonic()
++                    if type(now) not in (int, float) or not math.isfinite(now) or now >= deadline:
++                        raise DriverError("probe_budget_expired")
++                    shutdown.check()
++
++                try:
++                    native = MuMuNative684(
++                        args.manager,
++                        binding,
++                        adb=args.adb,
++                        binding_check=binding_check,
++                        authorization_check=check,
++                        clock=clock,
++                    )
++                    try:
++                        native.write_location(point, deadline=min(deadline, clock.monotonic() + 5))
++                        report["command_status"] = "command_acknowledged"
++                    except DriverError as error:
++                        report["command_status"] = error.reason_code
++                        # A timeout or uncertain child/pipe cleanup never authorizes
++                        # another command, including an observation invocation.
++                        delivery = native.last_delivery
++                        if (
++                            error.reason_code != "write_ack_unconfirmed"
++                            or delivery is None
++                            or delivery.command_completed is not True
++                        ):
++                            raise
++                        check()
++                        journal.update_replay(
++                            permit, generation=1, status="active", probe_pending=True
++                        )
++                        probe = OwnProbe(
++                            args.adb,
++                            binding,
++                            binding_check=binding_check,
++                            authorization_check=check,
++                        )
++                        try:
++                            samples = probe.sample("location", duration_ms=args.duration_ms)
++                        except ProbeError as failure:
++                            report["observation_status"] = failure.code
++                            raise
++                        journal.update_replay(
++                            permit, generation=1, status="active", probe_pending=False
++                        )
++                        report["observation_status"] = "samples_observed"
++                        report["sample_count"] = len(samples)
++                        if args.private_output is not None:
++                            # Explicit local-only evidence; exclusive create never
++                            # overwrites an existing file or follows a symlink.
++                            descriptor = os.open(
++                                args.private_output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
++                            )
++                            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
++                                json.dump(
++                                    {
++                                        "schema": 1,
++                                        "binding_digest": binding.digest,
++                                        "binding_identity_digest": binding.identity_digest,
++                                        "boot_id": binding.boot_id,
++                                        "target": point.model_dump(mode="json"),
++                                        "coordinate_semantics": "raw_vendor_unverified",
++                                        "samples": [asdict(sample) for sample in samples],
++                                    },
++                                    stream,
++                                )
++                                stream.flush()
++                                os.fsync(stream.fileno())
++                            report["private_evidence_saved"] = True
++                finally:
++                    journal.record_result(session_id, 1, "start", "uncertain")
++                    if native is not None:
++                        try:
++                            native.stop()
++                            report["stop_status"] = "native_stop_confirmed"
++                        except DriverError as error:
++                            report["stop_status"] = error.reason_code
++                    # Even a future native stop acknowledgment cannot turn this
++                    # raw-parameter experiment into calibration or replay authority.
++                    journal.update_replay(permit, generation=1, status="uncertain")
++        except (Exception, KeyboardInterrupt) as error:
++            code = (
++                error.reason_code
++                if isinstance(error, DriverError)
++                else error.code
++                if isinstance(error, ProbeError)
++                else "probe_reservation_unresolved"
++                if isinstance(error, UnsafeReplay)
++                else "probe_interrupted_or_local_error"
++            )
++            report["reason_code"] = code
++        emit(report)
++        return 3
+diff --git a/src/swu_happyrun/drivers/mumu/virtual_replay.py b/src/swu_happyrun/drivers/mumu/virtual_replay.py
+new file mode 100644
+index 0000000..6de9774
+--- /dev/null
++++ b/src/swu_happyrun/drivers/mumu/virtual_replay.py
+@@ -0,0 +1,674 @@
++"""Local virtual playback; no remote JobSpec, app actions, or school records.
++
++The owner thread serializes route/journal operations. Other threads may only
++request_halt(); this closes the fast final-write gate immediately. Native calls
++and probe calls must enforce their own hard process budgets. No point queue is
++created, and recovery can only inspect/stop the previous unresolved session.
++"""
++
++import json
++import math
++import os
++import stat
++from collections.abc import Callable
++from pathlib import Path
++from threading import Event, Lock, RLock, get_ident
++from typing import Protocol
++from uuid import uuid4
++
++from swu_happyrun.agent.journal import RunJournal, UnsafeReplay
++from swu_happyrun.core.clock import Clock
++from swu_happyrun.core.geo import distance_between_points_m
++from swu_happyrun.core.models import GeoPoint
++from swu_happyrun.core.route import RouteExecution
++from swu_happyrun.drivers.base import DriverError
++
++
++class NativeWriter(Protocol):
++    def write_location(self, point: GeoPoint, *, deadline: float) -> None: ...
++    def stop(self) -> None: ...
++
++
++class Probe(Protocol):
++    def sample(self, channel: str, *, duration_ms: int) -> tuple: ...
++
++
++class VirtualReplaySession:
++    """Single local owner, durable exclusion, generation-specific adapters.
++
++    Factory callbacks are dependency-injection seams, not evidence. The real CLI
++    constructs MuMuNative684 and OwnProbe; tests explicitly supply synthetic
++    implementations. Every replacement writer gets a fresh generation guard.
++    A pause closes its writer permanently and requires an acknowledged stop
++    before explicit resume can construct another. The original start intent
++    covers that one in-process session, never an automatic crash restart.
++    """
++
++    def __init__(
++        self,
++        execution: RouteExecution | None,
++        *,
++        journal: RunJournal,
++        device_id: str,
++        native_factory: Callable[[Callable[[], None]], NativeWriter],
++        probe_factory: Callable[[Callable[[], None]], Probe],
++        authorization_check: Callable[[], None],
++        calibration_check: Callable[[], None],
++        max_error_m: float,
++        clock: Clock,
++        action_timeout_seconds: float = 5.0,
++        sample_duration_ms: int = 250,
++    ):
++        if execution is not None and (
++            execution.snapshot.state != "ready"
++            or not hasattr(execution, "maximum_duration_seconds")
++        ):
++            raise DriverError("replay_route_not_ready")
++        if not device_id or not isinstance(device_id, str):
++            raise DriverError("invalid_device_id")
++        for value in (max_error_m, action_timeout_seconds):
++            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
++                raise DriverError("invalid_replay_budget")
++        if (
++            action_timeout_seconds > 5
++            or type(sample_duration_ms) is not int
++            or not 1 <= sample_duration_ms <= 5000
++        ):
++            raise DriverError("invalid_replay_budget")
++        self.execution = execution
++        self.journal = journal
++        self.device_id = device_id
++        self.clock = clock
++        self._native_factory = native_factory
++        self._probe_factory = probe_factory
++        self._authorization_check = authorization_check
++        self._calibration_check = calibration_check
++        self._max_error_m = float(max_error_m)
++        self._timeout = float(action_timeout_seconds)
++        self._sample_duration_ms = sample_duration_ms
++        self._owner = get_ident()
++        self._lock = RLock()
++        self._halt = Event()
++        self._gate_lock = Lock()
++        self._halt_reason = "cancel_requested"
++        self._generation = 0
++        self._native = None
++        self._probe = None
++        self._device_lock = None
++        self._reservation = None
++        self._session_id = str(uuid4())
++        self._state = "ready"
++        self._reason = None
++        self._stop_confirmed = False
++        self._writes = 0
++        self._intent_recorded = False
++        self._deadline = None
++        self._last_confirmed = None
++        self._probe_pending = False
++
++    def _owner_only(self):
++        if get_ident() != self._owner:
++            raise DriverError("replay_owner_thread_required")
++
++    def _read_marker(self):
++        return self.journal.read_replay_reservation(self.device_id)
++
++    def _persist(self, status):
++        if self._reservation is None:
++            if status != "active":
++                raise UnsafeReplay("device reservation owner required")
++            self._reservation = self.journal.reserve_replay(
++                self.device_id, self._session_id, generation=self._generation
++            )
++        else:
++            self.journal.update_replay(
++                self._reservation,
++                generation=self._generation,
++                status=status,
++                probe_pending=self._probe_pending,
++            )
++
++    def _acquire_device(self, *, recovery=False):
++        if self._device_lock is None:
++            context = (
++                self.journal.replay_recovery_lock(self.device_id)
++                if recovery
++                else self.journal.device_lock(self.device_id)
++            )
++            permit = context.__enter__()
++            self._device_lock = context
++            if recovery:
++                self._reservation = permit
++
++    def request_halt(self, reason="cancel_requested"):
++        """Thread-safe, nonblocking invalidation, including during observation.
++
++        The owner must subsequently call pause/stop. It must not start another
++        tick while a request is pending. Only explicit resume clears a pause.
++        """
++        if reason not in {"cancel_requested", "pause_requested", "lease_expired"}:
++            raise DriverError("invalid_halt_reason")
++        with self._gate_lock:
++            # A pause must never downgrade a cancellation or expired lease.
++            if self._halt.is_set() and self._halt_reason != "pause_requested":
++                return
++            self._halt_reason = reason
++            self._halt.set()
++
++    def _check(self, generation, *, observing=False):
++        # No external observations after this final gate in the native adapter.
++        if self._halt.is_set():
++            raise DriverError(self._halt_reason)
++        if generation != self._generation or self._state != "running":
++            raise DriverError("replay_generation_expired")
++        self._authorization_check()
++        if self._deadline is None or self.clock.monotonic() >= self._deadline:
++            raise DriverError("duration_limit")
++        if self._halt.is_set() or generation != self._generation:
++            raise DriverError(self._halt_reason)
++        self.journal.verify_replay(self._reservation, generation=generation)
++        marker = self._read_marker()
++        if (
++            not self._intent_recorded
++            or not self.journal.has_intent(self._session_id, "start")
++            or marker is None
++            or marker["session_id"] != self._session_id
++            or marker["status"] != "active"
++            or marker["generation"] != generation
++        ):
++            raise DriverError("replay_intent_missing")
++        if self._probe_pending and not observing:
++            raise DriverError("replay_observation_pending")
++        self._calibration_check()
++        # Disk/authorization checks can themselves consume a lease or set halt.
++        self._authorization_check()
++        if self._deadline is None or self.clock.monotonic() >= self._deadline:
++            raise DriverError("duration_limit")
++        if self._halt.is_set() or generation != self._generation:
++            raise DriverError(self._halt_reason)
++
++    def _new_adapters(self):
++        generation = self._generation
++
++        def check():
++            self._check(generation)
++
++        self._native = self._native_factory(check)
++
++        def observation_check():
++            self._check(generation, observing=True)
++
++        self._probe = self._probe_factory(observation_check)
++
++    @property
++    def progress(self):
++        value = self.execution.snapshot if self.execution is not None else None
++        return {
++            "status": self._state,
++            "reason_code": self._reason,
++            "distance_m": value.distance_m if value else 0.0,
++            "total_distance_m": value.total_distance_m if value else 0.0,
++            "progress": value.progress if value else 0.0,
++            "elapsed_seconds": value.elapsed_seconds if value else 0.0,
++            "route_finished": bool(self._last_confirmed and self._last_confirmed.finished),
++            "last_confirmed_distance_m": (
++                self._last_confirmed.distance_m if self._last_confirmed else 0.0
++            ),
++            "writes": self._writes,
++            "stop_confirmed": self._stop_confirmed,
++            "observation_cleanup_confirmed": not self._probe_pending,
++            "record_verified": False,
++        }
++
++    def start(self):
++        self._owner_only()
++        with self._lock:
++            if self._state != "ready" or self.execution is None:
++                raise DriverError("replay_start_forbidden")
++            self._acquire_device()
++            marker = self._read_marker()
++            if marker is not None and marker["status"] != "stopped":
++                raise UnsafeReplay("replay_recovery_requires_stop")
++            self._authorization_check()
++            self._calibration_check()
++            self._generation += 1
++            self._persist("active")
++            self.journal.record_intent(self._session_id, self._generation, "start")
++            self._intent_recorded = True
++            self._state = "running"
++            try:
++                self._new_adapters()
++                self._deadline = self.clock.monotonic() + self.execution.maximum_duration_seconds
++                self.execution.start()
++                self._write_current()
++                self.journal.record_result(self._session_id, 1, "start", "confirmed")
++            except BaseException:
++                self._state = "needs_attention"
++                self._reason = "replay_write_uncertain"
++                self.request_halt()
++                self._persist("uncertain")
++                raise
++            return self.progress
++
++    def _write_current(self):
++        self._calibration_check()
++        self._check(self._generation)
++        point = self.execution.snapshot.position
++        self._native.write_location(
++            point, deadline=min(self.clock.monotonic() + self._timeout, self._deadline)
++        )
++        self._writes += 1
++        self._probe_pending = True
++        self._persist("active")
++        samples = self._probe.sample("location", duration_ms=self._sample_duration_ms)
++        self._probe_pending = False
++        self._persist("active")
++        self._check(self._generation)
++        if not samples:
++            raise DriverError("replay_readback_missing")
++        # OwnProbe validates nonce, boot, sample age, ordering and listener cleanup.
++        # Device elapsedRealtime is never compared against this host clock.
++        for sample in samples:
++            if sample.channel != "location" or len(sample.values) != 2:
++                raise DriverError("replay_readback_invalid")
++            observed = GeoPoint(latitude=sample.values[0], longitude=sample.values[1])
++            if distance_between_points_m(point, observed) > self._max_error_m:
++                raise DriverError("replay_readback_mismatch")
++        self._last_confirmed = self.execution.snapshot
++
++    def tick(self):
++        self._owner_only()
++        with self._lock:
++            if self._state != "running":
++                raise DriverError("replay_tick_forbidden")
++            try:
++                if self._deadline is not None and self.clock.monotonic() >= self._deadline:
++                    self.execution.tick()
++                    self._reason = "duration_limit"
++                    return self.stop()
++                self._check(self._generation)
++                self.execution.tick()
++                self._write_current()
++                if self.execution.snapshot.finished:
++                    self._reason = "route_finished"
++                    return self.stop()
++                return self.progress
++            except BaseException as error:
++                if isinstance(error, DriverError) and error.reason_code == "pause_requested":
++                    return self.pause()
++                self._state = "needs_attention"
++                self._reason = (
++                    error.reason_code
++                    if isinstance(error, DriverError)
++                    else "replay_write_uncertain"
++                )
++                self.request_halt()
++                self._persist("uncertain")
++                try:
++                    self.stop()
++                except DriverError:
++                    pass  # Keep the original failure plus stop_unconfirmed in progress.
++                raise
++
++    def pause(self):
++        self._owner_only()
++        if self._state != "running":
++            raise DriverError("replay_pause_forbidden")
++        self.request_halt("pause_requested")
++        with self._lock:
++            self._generation += 1
++            self.execution.pause()
++            try:
++                self._native.stop()
++                if self._probe_pending:
++                    raise DriverError("stop_unconfirmed")
++            except BaseException:
++                self._state = "needs_attention"
++                self._reason = "stop_unconfirmed"
++                self._persist("uncertain")
++                raise DriverError("stop_unconfirmed") from None
++            self._stop_confirmed = True
++            if self.execution.snapshot.state in {"completed", "stopped"}:
++                self._state = "stopped"
++                self._reason = "duration_limit"
++                self._persist("stopped")
++            else:
++                self._state = "paused"
++                self._persist("active")
++            return self.progress
++
++    def resume(self):
++        self._owner_only()
++        with self._lock:
++            if (
++                self._state != "paused"
++                or not self._stop_confirmed
++                or self._halt_reason != "pause_requested"
++            ):
++                raise DriverError("replay_resume_forbidden")
++            self._authorization_check()
++            self._calibration_check()
++            self._generation += 1
++            self._persist("active")
++            with self._gate_lock:
++                if self._halt_reason != "pause_requested":
++                    raise DriverError(self._halt_reason)
++                self._halt.clear()
++            self._state = "running"
++            self._stop_confirmed = False
++            self._deadline = (
++                self.clock.monotonic()
++                + self.execution.maximum_duration_seconds
++                - self.execution.snapshot.elapsed_seconds
++            )
++            self.execution.resume()
++            self._new_adapters()
++            return self.progress
++
++    def stop(self):
++        self._owner_only()
++        if self._device_lock is None or self._native is None:
++            raise DriverError("replay_stop_requires_owner")
++        self.request_halt()
++        with self._lock:
++            if self._state == "stopped" and self._stop_confirmed:
++                return self.progress
++            self._generation += 1
++            if self.execution is not None:
++                self.execution.stop()
++            try:
++                if self._native is None:
++                    raise DriverError("stop_unconfirmed")
++                self._native.stop()
++                if self._probe_pending:
++                    raise DriverError("stop_unconfirmed")
++                self._persist("stopped")
++            except BaseException:
++                self._state = "needs_attention"
++                self._stop_confirmed = False
++                self._reason = "stop_unconfirmed"
++                self._persist("uncertain")
++                raise DriverError("stop_unconfirmed") from None
++            self._state = "stopped"
++            self._stop_confirmed = True
++            return self.progress
++
++    def recover_stop(self):
++        """Explicit recovery never calls start, tick, or writes a location."""
++        self._owner_only()
++        with self._lock:
++            if self._state != "ready":
++                raise DriverError("replay_recovery_forbidden")
++            self._acquire_device(recovery=True)
++            marker = self._read_marker()
++            if marker is None or marker["status"] == "stopped":
++                raise DriverError("replay_recovery_not_needed")
++            self._session_id = marker["session_id"]
++            self._generation = marker["generation"]
++            self._probe_pending = marker["probe_pending"]
++            self.request_halt()
++            self._native = self._native_factory(
++                lambda: (_ for _ in ()).throw(DriverError("recovery_write_forbidden"))
++            )
++            return self.stop()
++
++    def close(self):
++        """Release only the process lock; unresolved durable exclusion remains.
++
++        Caller must explicitly stop first. Closing is never a stop acknowledgment.
++        """
++        self._owner_only()
++        self.request_halt()
++        if self._device_lock is not None:
++            self._device_lock.__exit__(None, None, None)
++            self._device_lock = None
++
++
++def read_private_json(path: Path):
++    """Bounded, duplicate-key-rejecting local input; never follow source_ref."""
++    from swu_happyrun.core.profiles import _unique_keys
++
++    path = Path(path)
++    limit = 1_000_000
++    before = path.lstat()
++
++    def regular_file(info):
++        return stat.S_ISREG(info.st_mode) and not (
++            getattr(info, "st_file_attributes", 0)
++            & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
++        )
++
++    if not regular_file(before) or before.st_size > limit:
++        raise DriverError("replay_input_invalid")
++    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
++    flags |= getattr(os, "O_BINARY", 0)
++    # Nonblocking open plus fstat also rejects a FIFO swapped in after lstat.
++    with os.fdopen(os.open(path, flags), "rb") as handle:
++        opened = os.fstat(handle.fileno())
++        identity = (before.st_dev, before.st_ino)
++        if (
++            not regular_file(opened)
++            or (opened.st_dev, opened.st_ino) != identity
++            or opened.st_size > limit
++        ):
++            raise DriverError("replay_input_invalid")
++        data = handle.read(limit + 1)
++    after = path.lstat()
++    if len(data) > limit or not regular_file(after) or (after.st_dev, after.st_ino) != identity:
++        raise DriverError("replay_input_invalid")
++    return json.loads(data.decode("utf-8"), object_pairs_hook=_unique_keys)
++
++
++def _read_calibration(path, binding, clock):
++    from datetime import datetime
++
++    from swu_happyrun.drivers.mumu.calibration import CalibrationRecord, CalibrationSample
++
++    try:
++        data = read_private_json(path)
++        if set(data) != set(CalibrationRecord.__dataclass_fields__):
++            raise ValueError
++        samples = []
++        for item in data["samples"]:
++            if set(item) != set(CalibrationSample.__dataclass_fields__):
++                raise ValueError
++            samples.append(
++                CalibrationSample(
++                    target=GeoPoint.model_validate(item["target"]),
++                    observed=GeoPoint.model_validate(item["observed"]),
++                    observed_crs=item["observed_crs"],
++                )
++            )
++        data["samples"] = tuple(samples)
++        data["observed_at"] = datetime.fromisoformat(data["observed_at"])
++        data["expires_at"] = datetime.fromisoformat(data["expires_at"])
++        calibration = CalibrationRecord(**data)
++        calibration.validate(binding, now=clock.utcnow(), channel="location")
++        if (
++            calibration.input_crs != "WGS84"
++            or len(samples) < 2
++            or len({(s.target.latitude, s.target.longitude) for s in samples}) < 2
++            or any(s.target.latitude == s.target.longitude for s in samples)
++        ):
++            raise DriverError("replay_location_calibration_required")
++        return calibration
++    except (ValueError, TypeError, KeyError, AttributeError):
++        raise DriverError("replay_location_calibration_required") from None
++
++
++def run_local_cli(args, *, execution, clock, emit):
++    """Construct real adapters only. Missing evidence never selects a fake backend."""
++    import sys
++    from queue import Queue
++    from threading import Thread
++
++    from swu_happyrun.agent.lifecycle import Shutdown, ShutdownRequested
++    from swu_happyrun.drivers.command import ProbeError, run_readonly
++    from swu_happyrun.drivers.mumu.binding import resolve_binding
++
++    try:
++        from swu_happyrun.drivers.mumu.native_684 import MuMuNative684
++        from swu_happyrun.drivers.mumu.own_probe import OwnProbe
++    except ImportError:
++        raise DriverError("replay_native_adapter_unavailable") from None
++
++    binding = resolve_binding(
++        instance_index=args.instance,
++        adb_serial=args.serial,
++        observation=read_private_json(args.binding),
++        now=clock.utcnow(),
++    )
++    calibration = None if args.recover_stop else _read_calibration(args.calibration, binding, clock)
++
++    def binding_check():
++        binding.assert_current(read_private_json(args.binding), now=clock.utcnow())
++        boot = run_readonly(
++            args.adb,
++            "-s",
++            args.serial,
++            "shell",
++            "cat",
++            "/proc/sys/kernel/random/boot_id",
++            timeout=5,
++        ).strip()
++        if boot != binding.boot_id:
++            raise DriverError("binding_changed")
++
++    def calibration_check():
++        if calibration is None:
++            raise DriverError("replay_location_calibration_required")
++        calibration.validate(binding, now=clock.utcnow(), channel="location")
++
++    shutdown = Shutdown()
++    commands = Queue(maxsize=16)
++    with RunJournal(args.journal) as journal, shutdown.signals():
++        session = VirtualReplaySession(
++            execution,
++            journal=journal,
++            device_id=args.device_id,
++            native_factory=lambda check: MuMuNative684(
++                args.manager,
++                binding,
++                adb=args.adb,
++                binding_check=binding_check,
++                authorization_check=check,
++                clock=clock,
++            ),
++            probe_factory=lambda check: OwnProbe(
++                args.adb,
++                binding,
++                binding_check=binding_check,
++                authorization_check=check,
++            ),
++            authorization_check=shutdown.check,
++            calibration_check=calibration_check,
++            max_error_m=calibration.max_error_m if calibration else 1.0,
++            clock=clock,
++        )
++
++        try:
++            if args.recover_stop:
++                emit(session.recover_stop())
++                return 0
++            emit(session.start())
++            if not args.no_interactive:
++                Thread(
++                    target=_read_control_commands, args=(sys.stdin, session, commands), daemon=True
++                ).start()
++            _run_control_loop(session, shutdown, commands, emit)
++            return 0 if session.progress["stop_confirmed"] else 3
++        except (
++            DriverError,
++            ProbeError,
++            UnsafeReplay,
++            ShutdownRequested,
++            KeyboardInterrupt,
++        ) as error:
++            reason = (
++                error.reason_code
++                if isinstance(error, DriverError)
++                else error.code
++                if isinstance(error, ProbeError)
++                else "replay_interrupted_or_unresolved"
++            )
++            emit(
++                {
++                    "status": "needs_attention",
++                    "reason_code": reason,
++                    "stop_confirmed": False,
++                    "record_verified": False,
++                }
++            )
++            return 3
++        finally:
++            # A failed start still left durable intent before any device action.
++            try:
++                if session._native is not None and not session.progress["stop_confirmed"]:
++                    try:
++                        emit(session.stop())
++                    except DriverError:
++                        emit(session.progress)
++            finally:
++                # Storage/reporting failures must not skip process-lock release.
++                # Closing never clears the durable marker or acknowledges stop.
++                session.close()
++
++
++def _read_control_commands(stream, session, commands):
++    """Bound memory before parsing; this thread never touches journal/adapters."""
++    from queue import Full
++
++    while True:
++        try:
++            line = stream.readline(65)
++        except (OSError, UnicodeError):
++            session.request_halt()
++            return
++        if not line or len(line) > 64:
++            session.request_halt()
++            return
++        command = line.strip().lower()
++        if command in {"pause", "stop"}:
++            session.request_halt("pause_requested" if command == "pause" else "cancel_requested")
++        if command in {"pause", "resume", "stop", "progress"}:
++            try:
++                commands.put_nowait(command)
++            except Full:
++                pass  # Fast halt latch is independent of this bounded control queue.
++
++
++def _run_control_loop(session, shutdown, commands, emit):
++    from queue import Empty
++
++    while session.progress["status"] in {"running", "paused"}:
++        shutdown.check()
++        if session._halt.is_set() and session._halt_reason != "pause_requested":
++            emit(session.stop())
++            break
++        # Control traffic cannot defer the independent active-duration cutoff.
++        if (
++            session.progress["status"] == "running"
++            and session._deadline is not None
++            and session.clock.monotonic() >= session._deadline
++        ):
++            emit(session.tick())
++            break
++        try:
++            command = commands.get_nowait()
++        except Empty:
++            command = None
++        if command == "stop":
++            emit(session.stop())
++            break
++        if command == "pause" and session.progress["status"] == "running":
++            emit(session.pause())
++        elif command == "resume":
++            emit(session.resume())
++        elif command == "progress":
++            emit(session.progress)
++        if session.progress["status"] == "running":
++            emit(session.tick())
++        if session.progress["status"] == "stopped":
++            break
++        # Waiting from now, not the previous target time, never catches up a queue.
++        shutdown.wait(0.5)
+diff --git a/tests/agent/test_mumu_replay_adapters.py b/tests/agent/test_mumu_replay_adapters.py
+new file mode 100644
+index 0000000..3286d3b
+--- /dev/null
++++ b/tests/agent/test_mumu_replay_adapters.py
+@@ -0,0 +1,422 @@
++"""Real adapter imports/composition with synthetic bytes, never device acceptance.
++
++Run on the frozen N1+N2+N3 combination. The standalone N3 PR intentionally skips
++this module until those separately reviewed implementations are present.
++"""
++
++import json
++import subprocess
++from datetime import timedelta
++from pathlib import Path
++from types import SimpleNamespace
++
++import pytest
++from test_mumu_binding import sample
++from test_mumu_virtual_replay import Clock, execution
++
++from swu_happyrun.agent.journal import RunJournal, UnsafeReplay
++from swu_happyrun.drivers.base import DriverError
++from swu_happyrun.drivers.command import ProbeError
++from swu_happyrun.drivers.mumu.binding import resolve_binding
++from swu_happyrun.drivers.mumu.virtual_replay import VirtualReplaySession, run_local_cli
++
++native = pytest.importorskip(
++    "swu_happyrun.drivers.mumu.native_684", reason="N1 integration required"
++)
++probe_module = pytest.importorskip(
++    "swu_happyrun.drivers.mumu.own_probe", reason="N2 integration required"
++)
++
++
++@pytest.fixture
++def local_inputs(tmp_path):
++    clock = Clock()
++    observation = sample()
++    observation["observed_at"] = clock.utcnow().isoformat()
++    binding = resolve_binding(
++        instance_index="0",
++        adb_serial=observation["adb_serial"],
++        observation=observation,
++        now=clock.utcnow(),
++    )
++    binding_path = tmp_path / "binding.json"
++    binding_path.write_text(json.dumps(observation), encoding="utf-8")
++    targets = [{"latitude": 1.25, "longitude": 2.75}, {"latitude": 1.251, "longitude": 2.753}]
++    calibration_path = tmp_path / "calibration.json"
++    calibration_path.write_text(
++        json.dumps(
++            {
++                "binding_digest": binding.digest,
++                "host_version": binding.host_version,
++                "engine_version": binding.engine_version,
++                "app_version": binding.app_version,
++                "channel": "location",
++                "input_crs": "WGS84",
++                "observed_at": clock.utcnow().isoformat(),
++                "expires_at": (clock.utcnow() + timedelta(minutes=1)).isoformat(),
++                "max_error_m": 5,
++                "samples": [
++                    {"target": point, "observed": point, "observed_crs": "WGS84"}
++                    for point in targets
++                ],
++            }
++        ),
++        encoding="utf-8",
++    )
++    args = SimpleNamespace(
++        manager=Path("synthetic-manager"),
++        adb=Path("synthetic-adb"),
++        serial=observation["adb_serial"],
++        instance="0",
++        binding=binding_path,
++        calibration=calibration_path,
++        journal=tmp_path / "agent.sqlite",
++        device_id="00000000-0000-4000-8000-000000000004",
++        recover_stop=False,
++        no_interactive=True,
++    )
++    return args, binding, clock
++
++
++def test_actual_cli_native_unknown_ack_never_retries_or_claims_stop(local_inputs, monkeypatch):
++    from swu_happyrun.drivers import command
++
++    args, binding, clock = local_inputs
++    calls, constructed, reports = [], [], []
++    original = probe_module.OwnProbe.__init__
++
++    def record_constructor(self, *a, **kw):
++        original(self, *a, **kw)
++        constructed.append(self)
++
++    def capture(path, *argv, timeout, before_spawn, cancel_event):
++        before_spawn()
++        calls.append(argv)
++        return b"synthetic process exit only", b"", 0
++
++    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("real process forbidden"))
++    monkeypatch.setattr(command, "run_readonly", lambda *a, **kw: binding.boot_id)
++    monkeypatch.setattr(native, "run_readonly", lambda *a, **kw: "35")
++    monkeypatch.setattr(native, "_run_bounded_bytes", capture)
++    monkeypatch.setattr(probe_module.OwnProbe, "__init__", record_constructor)
++
++    assert run_local_cli(args, execution=execution(clock), clock=clock, emit=reports.append) == 3
++    assert len(calls) == 1
++    assert len(constructed) == 1 and type(constructed[0]) is probe_module.OwnProbe
++    assert any(r.get("reason_code") == "write_ack_unconfirmed" for r in reports)
++    assert reports[-1]["reason_code"] == "stop_unconfirmed"
++    assert not reports[-1]["stop_confirmed"]
++    assert not reports[-1]["record_verified"]
++    assert run_local_cli(args, execution=execution(clock), clock=clock, emit=reports.append) == 3
++    assert len(calls) == 1
++    args.recover_stop = True
++    assert run_local_cli(args, execution=None, clock=clock, emit=reports.append) == 3
++    assert len(calls) == 1  # Actual native recovery stop never invokes a write.
++    assert len(constructed) == 1  # Recovery does not create/restart observation.
++    public = json.dumps(reports)
++    for private in (args.serial, str(args.binding), binding.boot_id, "latitude", "longitude"):
++        assert private not in public
++
++
++def test_actual_own_probe_decoding_and_cleanup_error_keep_replay_uncertain(
++    local_inputs, monkeypatch
++):
++    args, binding, clock = local_inputs
++    points = []
++    requests = []
++
++    class SyntheticWriter:
++        def __init__(self, check):
++            self.check = check
++
++        def write_location(self, point, *, deadline):
++            self.check()
++            points.append(point)
++
++        def stop(self):
++            pass  # Synthetic accepted transport, deliberately not native evidence.
++
++    def command(self, argv, *, timeout):
++        requests.append(argv)
++        if "instrument" in argv:
++            self._test_nonce = argv[argv.index("ownedObservationNonce") + 1]
++            return b"OK (1 test)\nINSTRUMENTATION_CODE: -1\n"
++        if "cat" in argv:
++            return json.dumps(
++                dict(
++                    schema=1,
++                    nonce=self._test_nonce,
++                    binding_digest=binding.identity_digest,
++                    boot_id=binding.boot_id,
++                    channel="location",
++                    duration_ms=250,
++                    window_start_ns=10**12,
++                    window_end_ns=10**12 + 250_000_000,
++                    cleanup_confirmed=True,
++                    status="samples_observed",
++                    samples=[
++                        dict(
++                            channel="location",
++                            elapsed_realtime_ns=10**12 + 1,
++                            values=[points[-1].latitude, points[-1].longitude],
++                            accuracy=1.0,
++                        )
++                    ],
++                )
++            ).encode()
++        raise ProbeError("private_cleanup_unconfirmed")
++
++    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("real process forbidden"))
++    monkeypatch.setattr(probe_module.OwnProbe, "_command", command)
++    with RunJournal(args.journal) as journal:
++        session = VirtualReplaySession(
++            execution(clock),
++            journal=journal,
++            device_id=args.device_id,
++            native_factory=SyntheticWriter,
++            probe_factory=lambda check: probe_module.OwnProbe(
++                args.adb, binding, binding_check=lambda: None, authorization_check=check
++            ),
++            authorization_check=lambda: None,
++            calibration_check=lambda: None,
++            max_error_m=5,
++            clock=clock,
++        )
++        try:
++            with pytest.raises(ProbeError, match="cleanup_unconfirmed"):
++                session.start()
++            assert len(points) == 1
++            assert any("run-as" in call and "cat" in call for call in requests)
++            with pytest.raises(DriverError, match="stop_unconfirmed"):
++                session.stop()
++            assert not session.progress["stop_confirmed"]
++        finally:
++            session.close()
++
++
++@pytest.mark.parametrize("outcome", ["ack", "timeout", "cleanup", "missing_delivery"])
++def test_actual_single_point_only_observes_confirmed_process_exit(
++    local_inputs, monkeypatch, outcome
++):
++    from swu_happyrun.core.models import GeoPoint
++    from swu_happyrun.drivers.mumu import probe_point
++
++    args, binding, clock = local_inputs
++    args.duration_ms = 10
++    args.private_output = args.journal.parent / "private-evidence.json"
++    captures, observations, reports = [], [], []
++    point = GeoPoint(latitude=1.25, longitude=2.75)
++
++    def capture(path, *argv, timeout, before_spawn, cancel_event):
++        before_spawn()
++        captures.append(argv)
++        if outcome in {"timeout", "cleanup"}:
++            raise ProbeError(
++                "command_timeout" if outcome == "timeout" else "command_cleanup_unconfirmed"
++            )
++        return b"synthetic exit only", b"", 0
++
++    def command(self, argv, *, timeout):
++        observations.append(argv)
++        if "instrument" in argv:
++            self._test_nonce = argv[argv.index("ownedObservationNonce") + 1]
++            return b"OK (1 test)\nINSTRUMENTATION_CODE: -1\n"
++        if "cat" in argv:
++            return json.dumps(
++                dict(
++                    schema=1,
++                    nonce=self._test_nonce,
++                    binding_digest=binding.identity_digest,
++                    boot_id=binding.boot_id,
++                    channel="location",
++                    duration_ms=10,
++                    window_start_ns=10**12,
++                    window_end_ns=10**12 + 10_000_000,
++                    cleanup_confirmed=True,
++                    status="samples_observed",
++                    samples=[
++                        dict(
++                            channel="location",
++                            elapsed_realtime_ns=10**12 + 1,
++                            values=[point.latitude, point.longitude],
++                            accuracy=1.0,
++                        )
++                    ],
++                )
++            ).encode()
++        return b""
++
++    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("real process forbidden"))
++    monkeypatch.setattr(probe_point, "run_readonly", lambda *a, **kw: binding.boot_id)
++    monkeypatch.setattr(native, "run_readonly", lambda *a, **kw: "35")
++    monkeypatch.setattr(native, "_run_bounded_bytes", capture)
++    monkeypatch.setattr(probe_module.OwnProbe, "_command", command)
++    if outcome == "missing_delivery":
++
++        def no_receipt(*a, **kw):
++            raise DriverError("write_ack_unconfirmed")
++
++        monkeypatch.setattr(native.MuMuNative684, "write_location", no_receipt)
++    assert probe_point.run_probe_point_cli(args, point=point, clock=clock, emit=reports.append) == 3
++    result = reports[-1]
++    assert not result["replay_enabled"]
++    assert not result["record_verified"]
++    assert result["stop_status"] == "stop_unconfirmed"
++    if outcome == "ack":
++        assert len(captures) == 1
++        assert len(observations) == 3
++        assert result["command_status"] == "write_ack_unconfirmed"
++        assert result["observation_status"] == "samples_observed"
++        assert result["private_evidence_saved"]
++        evidence = json.loads(args.private_output.read_text())
++        assert evidence["target"] == point.model_dump(mode="json")
++        assert evidence["coordinate_semantics"] == "raw_vendor_unverified"
++    else:
++        assert observations == []
++        assert not args.private_output.exists()
++    before = len(captures)
++    args.private_output = args.journal.parent / "second-private-evidence.json"
++    assert probe_point.run_probe_point_cli(args, point=point, clock=clock, emit=reports.append) == 3
++    assert len(captures) == before
++    assert reports[-1]["reason_code"] == "probe_reservation_unresolved"
++    assert "latitude" not in json.dumps(reports)
++    assert args.serial not in json.dumps(reports)
++
++
++@pytest.mark.parametrize("body_fails", [False, True])
++@pytest.mark.parametrize("close_fails", [False, True])
++@pytest.mark.parametrize("storage_error", [OSError, UnsafeReplay])
++def test_cli_closes_real_session_after_stop_persistence_failure(
++    local_inputs, monkeypatch, body_fails, close_fails, storage_error
++):
++    """Releasing the OS lock cannot clear unresolved durable exclusion."""
++    from swu_happyrun.agent.journal import UnsafeReplay
++    from swu_happyrun.drivers.mumu import virtual_replay as module
++
++    args, _, clock = local_inputs
++    state = {"writes": 0, "stops": 0, "closes": 0}
++    body_error = RuntimeError("synthetic body failure")
++    stop_error = storage_error("synthetic storage failure")
++    close_error = OSError("synthetic close failure")
++    reports = []
++
++    class Session(VirtualReplaySession):
++        def __init__(self, *a, **kw):
++            super().__init__(*a, **kw)
++            state["session"] = self
++
++        def close(self):
++            state["closes"] += 1
++            super().close()
++            if close_fails:
++                raise close_error
++
++    class SyntheticNative:
++        def __init__(self, *a, **kw):
++            pass
++
++        def write_location(self, point, *, deadline):
++            state["writes"] += 1
++            state["point"] = point
++            if body_fails:
++                raise body_error
++
++        def stop(self):
++            state["stops"] += 1
++            session = state["session"]
++            state["marker"] = session.journal.read_replay_reservation(args.device_id)
++
++            def fail_persistence(*a, **kw):
++                raise stop_error
++
++            monkeypatch.setattr(session.journal, "_write_reservation", fail_persistence)
++            raise DriverError("stop_unconfirmed")
++
++    class SyntheticProbe:
++        def __init__(self, *a, **kw):
++            pass
++
++        def sample(self, channel, *, duration_ms):
++            point = state["point"]
++            return (SimpleNamespace(channel=channel, values=(point.latitude, point.longitude)),)
++
++    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("real process forbidden"))
++    monkeypatch.setattr(module, "VirtualReplaySession", Session)
++    monkeypatch.setattr(native, "MuMuNative684", SyntheticNative)
++    monkeypatch.setattr(probe_module, "OwnProbe", SyntheticProbe)
++    monkeypatch.setattr(module, "_run_control_loop", lambda *a: None)
++    try:
++        with pytest.raises((OSError, UnsafeReplay)) as caught:
++            run_local_cli(args, execution=execution(clock), clock=clock, emit=reports.append)
++        assert state["closes"] == 1
++        assert state["session"]._device_lock is None
++        assert state["writes"] == state["stops"] == 1
++        assert caught.value is (close_error if close_fails else stop_error)
++        chain = []
++        error = caught.value
++        while error is not None and error not in chain:
++            chain.append(error)
++            error = error.__context__
++        assert stop_error in chain
++        if body_fails:
++            assert body_error in chain
++        assert not state["session"].progress["stop_confirmed"]
++        assert all(not report["stop_confirmed"] for report in reports)
++        with RunJournal(args.journal) as journal:
++            with pytest.raises(UnsafeReplay, match="replay_recovery_requires_stop"):
++                with journal.device_lock(args.device_id):
++                    pytest.fail("unresolved device became writable")
++            with journal.replay_recovery_lock(args.device_id):
++                # OS lock released, but durable exclusion remains unchanged.
++                assert journal.read_replay_reservation(args.device_id) == state["marker"]
++    finally:
++        # Test cleanup also releases the lock on an unfixed implementation.
++        VirtualReplaySession.close(state["session"])
++
++
++def test_cli_closes_real_session_when_cleanup_report_fails(local_inputs, monkeypatch):
++    from swu_happyrun.drivers.mumu import virtual_replay as module
++
++    args, _, clock = local_inputs
++    sessions, writes, stops = [], [], []
++    reports = []
++    report_error = OSError("synthetic output unavailable")
++
++    class Session(VirtualReplaySession):
++        def __init__(self, *a, **kw):
++            super().__init__(*a, **kw)
++            sessions.append(self)
++
++    class SyntheticNative:
++        def __init__(self, *a, **kw):
++            pass
++
++        def write_location(self, point, *, deadline):
++            writes.append(point)
++            raise DriverError("write_ack_unconfirmed")
++
++        def stop(self):
++            stops.append(True)
++            raise DriverError("stop_unconfirmed")
++
++    def emit(report):
++        reports.append(report)
++        if len(reports) == 2:
++            raise report_error
++
++    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("real process forbidden"))
++    monkeypatch.setattr(module, "VirtualReplaySession", Session)
++    monkeypatch.setattr(native, "MuMuNative684", SyntheticNative)
++    monkeypatch.setattr(probe_module, "OwnProbe", lambda *a, **kw: object())
++    try:
++        with pytest.raises(OSError) as caught:
++            run_local_cli(args, execution=execution(clock), clock=clock, emit=emit)
++        assert caught.value is report_error
++        assert len(writes) == len(stops) == 1
++        assert sessions[0]._device_lock is None
++        assert not reports[-1]["stop_confirmed"]
++        with RunJournal(args.journal) as journal:
++            with journal.replay_recovery_lock(args.device_id):
++                assert journal.read_replay_reservation(args.device_id)["status"] == "uncertain"
++    finally:
++        sessions[0].close()
+diff --git a/tests/agent/test_mumu_virtual_replay.py b/tests/agent/test_mumu_virtual_replay.py
+new file mode 100644
+index 0000000..2e7d156
+--- /dev/null
++++ b/tests/agent/test_mumu_virtual_replay.py
+@@ -0,0 +1,571 @@
++"""Synthetic controller tests, never MuMu or school-record acceptance."""
++
++import json
++from datetime import UTC, datetime
++
++import pytest
++
++from swu_happyrun.core.canonical import profile_revision
++from swu_happyrun.core.models import GeoPoint, RouteProfile
++from swu_happyrun.core.route import RouteExecution
++
++
++class Clock:
++    value = 0.0
++
++    def monotonic(self):
++        return self.value
++
++    def utcnow(self):
++        return datetime(2026, 10, 19, tzinfo=UTC)
++
++
++def route():
++    value = RouteProfile(
++        route_id="00000000-0000-4000-8000-000000000003",
++        revision="0" * 64,
++        input_crs="WGS84",
++        points=[GeoPoint(latitude=0.2, longitude=0.2), GeoPoint(latitude=0.2, longitude=0.21)],
++        source_ref="synthetic local controller fixture",
++    )
++    value.revision = profile_revision(value)
++    return value
++
++
++def execution(clock=None, duration=30.0):
++    return RouteExecution.for_local_replay(
++        route(), speed_mps=2.0, maximum_duration_seconds=duration, clock=clock or Clock()
++    )
++
++
++def test_local_replay_does_not_fabricate_school_profile(monkeypatch):
++    import swu_happyrun.core.route as module
++
++    monkeypatch.setattr(module, "SchoolProfile", lambda *a, **kw: pytest.fail("fabricated school"))
++    engine = execution()
++    engine.start(now=0)
++    end = engine.tick(now=100)
++    assert end.distance_m == 60
++    assert end.progress < 1
++    assert end.state == "stopped"
++    assert not end.finished
++    assert end.position != route().points[-1]
++
++
++def test_local_route_revision_is_verified():
++    value = route()
++    value.points[-1].longitude += 0.01
++    with pytest.raises(ValueError, match="route_revision_mismatch"):
++        RouteExecution.for_local_replay(
++            value, speed_mps=2, maximum_duration_seconds=30, clock=Clock()
++        )
++
++
++@pytest.mark.parametrize("field", ["speed_mps", "maximum_duration_seconds"])
++@pytest.mark.parametrize("bad", [0, -1, True, float("nan"), float("inf"), "3"])
++def test_local_parameters_are_explicit_positive_finite_numbers(field, bad):
++    kwargs = {"speed_mps": 2, "maximum_duration_seconds": 30, "clock": Clock()}
++    kwargs[field] = bad
++    with pytest.raises(ValueError):
++        RouteExecution.for_local_replay(route(), **kwargs)
++
++
++def test_preview_starts_zero_processes(tmp_path, monkeypatch, capsys):
++    import subprocess
++
++    from swu_happyrun.cli import main
++
++    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("preview process"))
++    path = tmp_path / "route.json"
++    path.write_text(route().model_dump_json(), encoding="utf-8")
++    assert (
++        main(
++            [
++                "mumu",
++                "replay",
++                "--instance",
++                "0",
++                "--route",
++                str(path),
++                "--speed-mps",
++                "2",
++                "--duration-seconds",
++                "30",
++            ]
++        )
++        == 0
++    )
++    result = json.loads(capsys.readouterr().out)
++    assert result["status"] == "preview"
++    assert result["processes_started"] == 0
++    assert result["record_verified"] is False
++    assert not list(tmp_path.glob("*.sqlite"))
++
++
++@pytest.fixture
++def controller(tmp_path):
++    from types import SimpleNamespace
++
++    from swu_happyrun.agent.journal import RunJournal
++    from swu_happyrun.drivers.base import DriverError
++    from swu_happyrun.drivers.mumu.virtual_replay import VirtualReplaySession
++
++    clock = Clock()
++    controls = {
++        "authorized": True,
++        "confirmed": True,
++        "sample_hook": None,
++        "write_hook": None,
++        "missing": False,
++        "mismatch": False,
++    }
++    natives = []
++    journal = RunJournal(tmp_path / "agent.sqlite")
++
++    class SyntheticNative:
++        def __init__(self, check):
++            self.check = check
++            self.points = []
++            self.closed = False
++            natives.append(self)
++
++        def write_location(self, point, *, deadline):
++            if controls["write_hook"]:
++                controls["write_hook"]()
++            self.check()
++            if self.closed:
++                raise DriverError("channel_halted")
++            assert journal.has_intent(session._session_id, "start")
++            assert session._read_marker()["status"] == "active"
++            self.points.append(point.model_copy(deep=True))
++
++        def stop(self):
++            self.closed = True
++            if not controls["confirmed"]:
++                raise DriverError("stop_unconfirmed")
++
++    class SyntheticProbe:
++        def __init__(self, check):
++            self.check = check
++
++        def sample(self, channel, *, duration_ms):
++            if controls["sample_hook"]:
++                controls["sample_hook"]()
++            self.check()
++            if controls["missing"]:
++                return ()
++            point = natives[-1].points[-1]
++            return (
++                SimpleNamespace(
++                    channel="location",
++                    values=(point.latitude, point.longitude + (1 if controls["mismatch"] else 0)),
++                    elapsed_realtime_ns=999999999999999,
++                    accuracy=1.0,
++                ),
++            )
++
++    def authorize():
++        if not controls["authorized"]:
++            raise DriverError("lease_expired")
++
++    kwargs = dict(
++        journal=journal,
++        device_id="synthetic-device",
++        native_factory=SyntheticNative,
++        probe_factory=SyntheticProbe,
++        authorization_check=authorize,
++        calibration_check=lambda: None,
++        max_error_m=5,
++        clock=clock,
++    )
++    session = VirtualReplaySession(execution(clock), **kwargs)
++    yield SimpleNamespace(
++        session=session,
++        clock=clock,
++        controls=controls,
++        natives=natives,
++        journal=journal,
++        kwargs=kwargs,
++        cls=VirtualReplaySession,
++    )
++    session.close()
++    journal.close()
++
++
++def test_late_tick_never_bursts_missed_points(controller):
++    c = controller
++    c.session.start()
++    c.clock.value = 20
++    result = c.session.tick()
++    assert result["writes"] == 2
++    assert result["distance_m"] == 40
++    assert len(c.natives[0].points) == 2
++    assert "latitude" not in json.dumps(result)
++    assert "longitude" not in json.dumps(result)
++
++
++def test_pause_cancel_or_lease_loss_adds_no_writes(controller):
++    c = controller
++    c.session.start()
++    c.clock.value = 2
++    c.session.pause()
++    assert c.session.progress["status"] == "paused"
++    c.clock.value = 10
++    with pytest.raises(ValueError):
++        c.session.tick()
++    assert len(c.natives[0].points) == 1
++    c.session.resume()
++    c.clock.value = 11
++    c.session.tick()
++    assert c.session.progress["distance_m"] == 6
++    assert len(c.natives[1].points) == 1
++    c.controls["authorized"] = False
++    with pytest.raises(ValueError, match="lease_expired"):
++        c.session.tick()
++    assert len(c.natives[1].points) == 1
++    c.session.stop()
++    with pytest.raises(ValueError):
++        c.session.resume()
++
++
++def test_cancel_between_observation_and_final_write_is_rechecked(controller):
++    c = controller
++    c.session.start()
++    c.controls["write_hook"] = c.session.request_halt
++    c.clock.value = 1
++    with pytest.raises(ValueError, match="cancel_requested"):
++        c.session.tick()
++    assert len(c.natives[0].points) == 1
++
++
++def test_old_generation_cannot_write_after_pause_resume(controller):
++    c = controller
++    c.session.start()
++    old = c.natives[0]
++    c.session.pause()
++    c.session.resume()
++    with pytest.raises(ValueError, match="generation"):
++        old.write_location(route().points[0], deadline=5)
++    assert len(old.points) == 1
++
++
++def test_uncertain_stop_is_not_reported_success(controller):
++    c = controller
++    c.session.start()
++    c.controls["confirmed"] = False
++    with pytest.raises(ValueError, match="stop_unconfirmed"):
++        c.session.stop()
++    result = c.session.progress
++    assert result["status"] == "needs_attention"
++    assert result["stop_confirmed"] is False
++    assert c.session._read_marker()["status"] == "uncertain"
++    with pytest.raises(ValueError):
++        c.session.resume()
++
++
++def test_crash_restart_requires_explicit_stop_never_replays(controller):
++    from swu_happyrun.agent.journal import UnsafeReplay
++
++    c = controller
++    c.session.start()
++    c.session.close()  # Simulated lost owner; deliberately not a stop acknowledgment.
++    recovered = c.cls(execution(c.clock), **c.kwargs)
++    try:
++        with pytest.raises(UnsafeReplay, match="recovery_requires_stop"):
++            recovered.start()
++        assert len(c.natives) == 1
++        recovered.recover_stop()
++        assert len(c.natives) == 2
++        assert c.natives[1].points == []
++        assert recovered.progress["stop_confirmed"]
++        with pytest.raises(ValueError):
++            recovered.start()
++    finally:
++        recovered.close()
++
++
++def test_another_session_cannot_own_the_device(controller):
++    from swu_happyrun.agent.journal import UnsafeReplay
++
++    c = controller
++    c.session.start()
++    other = c.cls(execution(c.clock), **c.kwargs)
++    try:
++        with pytest.raises(UnsafeReplay, match="locked"):
++            other.start()
++        assert len(c.natives) == 1
++    finally:
++        other.close()
++
++
++@pytest.mark.parametrize("fault", ["missing", "mismatch"])
++def test_readback_failure_is_uncertain_and_never_retried(controller, fault):
++    c = controller
++    c.controls[fault] = True
++    with pytest.raises(ValueError, match="readback"):
++        c.session.start()
++    assert len(c.natives[0].points) == 1
++    with pytest.raises(ValueError):
++        c.session.start()
++    assert len(c.natives[0].points) == 1
++    assert c.session.progress["status"] == "needs_attention"
++
++
++def test_duration_cutoff_does_not_emit_endpoint_or_overdue_point(controller):
++    c = controller
++    c.session.start()
++    c.clock.value = 100
++    result = c.session.tick()
++    assert len(c.natives[0].points) == 1
++    assert result["reason_code"] == "duration_limit"
++    assert result["distance_m"] == 60
++    assert not result["route_finished"]
++    assert result["stop_confirmed"]
++
++
++def test_cancel_requested_during_probe_does_not_get_cleared(controller):
++    c = controller
++    c.session.start()
++    c.controls["sample_hook"] = c.session.request_halt
++    c.clock.value = 1
++    with pytest.raises(ValueError, match="cancel_requested"):
++        c.session.tick()
++    count = sum(len(n.points) for n in c.natives)
++    with pytest.raises(ValueError):
++        c.session.tick()
++    assert sum(len(n.points) for n in c.natives) == count
++
++
++def test_pause_at_duration_cutoff_cannot_resume_completed_prefix(controller):
++    c = controller
++    c.session.start()
++    c.clock.value = 100
++    result = c.session.pause()
++    assert result["status"] == "stopped"
++    assert result["reason_code"] == "duration_limit"
++    with pytest.raises(ValueError):
++        c.session.resume()
++
++
++def test_unowned_stop_cannot_overwrite_another_session_marker(controller):
++    c = controller
++    c.session.start()
++    before = c.session._read_marker()
++    other = c.cls(execution(c.clock), **c.kwargs)
++    try:
++        with pytest.raises(ValueError, match="owner"):
++            other.stop()
++        assert c.session._read_marker() == before
++    finally:
++        other.close()
++
++
++def test_pause_request_never_overrides_cancel(controller):
++    c = controller
++    c.session.start()
++    c.session.request_halt()
++    c.session.request_halt("pause_requested")
++    with pytest.raises(ValueError, match="cancel_requested"):
++        c.session.tick()
++    assert len(c.natives[0].points) == 1
++
++
++def test_cancel_during_resume_calibration_cannot_reopen_gate(controller):
++    c = controller
++    c.session.start()
++    c.session.pause()
++    c.session._calibration_check = c.session.request_halt
++    with pytest.raises(ValueError):
++        c.session.resume()
++    assert len(c.natives) == 1
++
++
++def test_final_native_gate_enforces_duration_after_observation(controller):
++    c = controller
++    c.session.start()
++    c.controls["write_hook"] = lambda: setattr(c.clock, "value", 31)
++    c.clock.value = 1
++    with pytest.raises(ValueError, match="duration_limit"):
++        c.session.tick()
++    assert len(c.natives[0].points) == 1
++
++
++def test_constructor_without_local_factory_is_not_execution_authority(controller):
++    from test_route_engine import engine_fixture
++
++    c = controller
++    with pytest.raises(ValueError, match="not_ready"):
++        c.cls(engine_fixture()[0], **c.kwargs)
++
++
++def test_preview_does_not_import_native_adapters(tmp_path, monkeypatch, capsys):
++    import builtins
++
++    from swu_happyrun.cli import main
++
++    original = builtins.__import__
++
++    def guarded(name, *args, **kwargs):
++        assert not name.endswith(("native_684", "own_probe"))
++        return original(name, *args, **kwargs)
++
++    monkeypatch.setattr(builtins, "__import__", guarded)
++    path = tmp_path / "route.json"
++    path.write_text(route().model_dump_json(), encoding="utf-8")
++    assert (
++        main(
++            [
++                "mumu",
++                "replay",
++                "--instance",
++                "0",
++                "--route",
++                str(path),
++                "--speed-mps",
++                "2",
++                "--duration-seconds",
++                "30",
++            ]
++        )
++        == 0
++    )
++    assert json.loads(capsys.readouterr().out)["status"] == "preview"
++
++
++def test_actual_execution_missing_evidence_is_blocked_without_processes(
++    tmp_path, monkeypatch, capsys
++):
++    import subprocess
++
++    from swu_happyrun.cli import main
++
++    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("unexpected process"))
++    path = tmp_path / "route.json"
++    path.write_text(route().model_dump_json(), encoding="utf-8")
++    assert (
++        main(
++            [
++                "mumu",
++                "replay",
++                "--instance",
++                "0",
++                "--route",
++                str(path),
++                "--speed-mps",
++                "2",
++                "--duration-seconds",
++                "30",
++                "--execute-virtual-replay",
++                "--isolated-no-personal-data",
++            ]
++        )
++        == 2
++    )
++    assert json.loads(capsys.readouterr().out)["reason_code"] == "replay_local_evidence_missing"
++
++
++def test_oversized_control_line_is_bounded_and_requests_stop(controller):
++    from queue import Queue
++
++    from swu_happyrun.drivers.mumu.virtual_replay import _read_control_commands
++
++    class LongInput:
++        def readline(self, size=-1):
++            assert size == 65
++            return "x" * size
++
++    c = controller
++    c.session.start()
++    _read_control_commands(LongInput(), c.session, Queue(maxsize=16))
++    with pytest.raises(ValueError, match="cancel_requested"):
++        c.session.tick()
++    assert len(c.natives[0].points) == 1
++
++
++def test_progress_command_flood_does_not_delay_duration_stop(controller):
++    from queue import Queue
++
++    from swu_happyrun.drivers.mumu.virtual_replay import _run_control_loop
++
++    c = controller
++    c.session.start()
++    commands = Queue(maxsize=16)
++    for _ in range(16):
++        commands.put_nowait("progress")
++    outputs = []
++
++    class Shutdown:
++        def check(self):
++            pass
++
++        def wait(self, seconds):
++            c.clock.value += 10
++
++    _run_control_loop(c.session, Shutdown(), commands, outputs.append)
++    assert c.session.progress["stop_confirmed"]
++    assert c.session.progress["reason_code"] == "duration_limit"
++    assert c.clock.value == 30
++    assert len(c.natives[0].points) <= 4
++
++
++def test_probe_cleanup_uncertainty_survives_native_stop_and_recovery(controller):
++    from swu_happyrun.drivers.command import ProbeError
++
++    c = controller
++
++    def failed():
++        raise ProbeError("private_cleanup_unconfirmed")
++
++    c.controls["sample_hook"] = failed
++    with pytest.raises(ProbeError):
++        c.session.start()
++    with pytest.raises(ValueError, match="stop_unconfirmed"):
++        c.session.stop()
++    assert not c.session.progress["stop_confirmed"]
++    c.session.close()
++    recovered = c.cls(None, **c.kwargs)
++    try:
++        with pytest.raises(ValueError, match="stop_unconfirmed"):
++            recovered.recover_stop()
++        assert not recovered.progress["stop_confirmed"]
++        assert sum(len(n.points) for n in c.natives) == 1
++    finally:
++        recovered.close()
++
++
++def test_point_preview_does_not_start_processes_or_require_calibration(
++    tmp_path, monkeypatch, capsys
++):
++    import subprocess
++
++    from swu_happyrun.cli import main
++
++    path = tmp_path / "point.json"
++    path.write_text('{"latitude":1.25,"longitude":2.75}', encoding="utf-8")
++    monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("preview process"))
++    assert main(["mumu", "probe-point", "--instance", "0", "--point", str(path)]) == 0
++    result = json.loads(capsys.readouterr().out)
++    assert result["processes_started"] == 0
++    assert result["coordinate_semantics"] == "raw_vendor_unverified"
++    assert not list(tmp_path.glob("*.sqlite"))
++
++
++@pytest.mark.parametrize(
++    "failure",
++    [OSError("private stream error"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")],
++)
++def test_control_read_error_requests_stop_without_leaking_exception(controller, failure):
++    from queue import Queue
++
++    from swu_happyrun.drivers.mumu.virtual_replay import _read_control_commands
++
++    class BrokenInput:
++        def readline(self, size):
++            raise failure
++
++    c = controller
++    c.session.start()
++    _read_control_commands(BrokenInput(), c.session, Queue(maxsize=16))
++    with pytest.raises(ValueError, match="cancel_requested"):
++        c.session.tick()
++    assert len(c.natives[0].points) == 1
+diff --git a/tests/agent/test_replay_journal.py b/tests/agent/test_replay_journal.py
+new file mode 100644
+index 0000000..f3bd016
+--- /dev/null
++++ b/tests/agent/test_replay_journal.py
+@@ -0,0 +1,213 @@
++"""Durable local reservations also fence the unchanged remote AgentRunner."""
++
++import hashlib
++import json
++import os
++import subprocess
++import sys
++from pathlib import Path
++from uuid import uuid4
++
++import pytest
++
++from swu_happyrun.agent.journal import RunJournal, UnsafeReplay
++
++
++def marker_path(path, device):
++    return path.parent / ("replay-" + hashlib.sha256(device.encode()).hexdigest() + ".json")
++
++
++def reserved(path, device="device"):
++    with RunJournal(path) as journal, journal.device_lock(device):
++        token = journal.reserve_replay(device, str(uuid4()), generation=1)
++        journal.record_intent(token.marker["session_id"], 1, "start")
++    return token
++
++
++def test_replay_reservation_survives_actual_process_exit_and_blocks_remote_job(tmp_path):
++    from test_runner import Client, Clock, Driver
++
++    from swu_happyrun.agent.runner import AgentRunner
++
++    path = tmp_path / "runs.sqlite"
++    clock = Clock()
++    client, driver = Client(clock), Driver()
++    device = client.job.spec.device_id
++    code = """
++import os,sys
++from pathlib import Path
++from swu_happyrun.agent.journal import RunJournal
++j=RunJournal(Path(sys.argv[1]))
++with j.device_lock(sys.argv[2]):
++    j.reserve_replay(sys.argv[2],sys.argv[3],generation=1)
++    j.record_intent(sys.argv[3],1,'start')
++    os._exit(0)
++"""
++    result = subprocess.run(
++        [sys.executable, "-c", code, str(path), device, str(uuid4())],
++        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2] / "src")},
++        timeout=10,
++        capture_output=True,
++    )
++    assert result.returncode == 0, result.stderr
++    with RunJournal(path) as journal:
++        runner = AgentRunner(
++            client, driver, journal, clock, device_id=device, sleep=clock.sleep, run_seconds=2
++        )
++        with pytest.raises(UnsafeReplay, match="recovery_requires_stop"):
++            runner.run_once()
++    assert driver.calls == []
++    assert client.states == []
++
++
++def test_replay_recovery_permit_is_bound_and_stop_only(tmp_path):
++    path = tmp_path / "runs.sqlite"
++    stale = reserved(path)
++    with RunJournal(path) as journal:
++        with journal.replay_recovery_lock("device") as token:
++            with pytest.raises(UnsafeReplay):
++                journal.verify_replay(token, generation=1)
++            with pytest.raises(UnsafeReplay):
++                journal.update_replay(token, generation=2, status="active")
++            for bogus in ("arbitrary-token", stale, object()):
++                with pytest.raises(UnsafeReplay):
++                    journal.update_replay(bogus, generation=2, status="stopped")
++            journal.update_replay(token, generation=2, status="stopped")
++        with pytest.raises(UnsafeReplay):
++            journal.update_replay(token, generation=3, status="stopped")
++        with journal.device_lock("device"):
++            pass
++
++
++def test_replay_permit_cannot_cross_device_or_session(tmp_path):
++    path = tmp_path / "runs.sqlite"
++    reserved(path, "one")
++    reserved(path, "two")
++    with RunJournal(path) as first, RunJournal(path) as second:
++        with first.replay_recovery_lock("one") as token:
++            with second.replay_recovery_lock("two"):
++                with pytest.raises(UnsafeReplay):
++                    second.update_replay(token, generation=2, status="stopped")
++            value = dict(token.marker, session_id=str(uuid4()))
++            marker_path(path, "one").write_text(json.dumps(value), encoding="utf-8")
++            with pytest.raises(UnsafeReplay):
++                first.update_replay(token, generation=2, status="stopped")
++
++
++@pytest.mark.parametrize(
++    "mutation",
++    [
++        "bad_json",
++        "duplicate_key",
++        "extra",
++        "session",
++        "negative",
++        "wrong_device",
++        "owner",
++        "too_large",
++    ],
++)
++def test_replay_corrupt_markers_fail_closed(tmp_path, mutation):
++    path = tmp_path / "runs.sqlite"
++    reserved(path)
++    marker = marker_path(path, "device")
++    value = json.loads(marker.read_text())
++    if mutation == "bad_json":
++        raw = "{"
++    elif mutation == "duplicate_key":
++        raw = json.dumps(value)[:-1] + ',"status":"stopped"}'
++    elif mutation == "too_large":
++        raw = " " * 4097
++    else:
++        if mutation == "extra":
++            value["trusted"] = True
++        elif mutation == "session":
++            value["session_id"] = "invalid"
++        elif mutation == "negative":
++            value["generation"] = -1
++        elif mutation == "wrong_device":
++            value["device_digest"] = "0" * 64
++        else:
++            value["owner"] = "unknown"
++        raw = json.dumps(value)
++    marker.write_text(raw, encoding="utf-8")
++    with RunJournal(path) as journal:
++        for factory in (journal.device_lock, journal.replay_recovery_lock):
++            with pytest.raises(UnsafeReplay, match="journal_invalid"):
++                with factory("device"):
++                    pytest.fail("corrupt reservation accepted")
++
++
++@pytest.mark.parametrize("dangling", [False, True])
++def test_replay_symlink_marker_fails_closed(tmp_path, symlink_or_skip, dangling):
++    path = tmp_path / "runs.sqlite"
++    target = tmp_path / "target.json"
++    if not dangling:
++        target.write_text("{}", encoding="utf-8")
++    symlink_or_skip(marker_path(path, "device"), target)
++    with RunJournal(path) as journal:
++        with pytest.raises(UnsafeReplay, match="journal_invalid"):
++            with journal.device_lock("device"):
++                pytest.fail("symlink reservation accepted")
++
++
++def test_replay_reservation_requires_held_lock(tmp_path):
++    with RunJournal(tmp_path / "runs.sqlite") as journal:
++        with pytest.raises(UnsafeReplay):
++            journal.read_replay_reservation("device")
++        with pytest.raises(UnsafeReplay):
++            journal.reserve_replay("device", str(uuid4()), generation=1)
++
++
++def test_replay_confirmed_stop_allows_ordinary_remote_job(tmp_path):
++    from test_runner import Client, Clock, Driver
++
++    from swu_happyrun.agent.runner import AgentRunner
++
++    clock = Clock()
++    client, driver = Client(clock), Driver()
++    path = tmp_path / "runs.sqlite"
++    reserved(path, client.job.spec.device_id)
++    with RunJournal(path) as journal:
++        with journal.replay_recovery_lock(client.job.spec.device_id) as token:
++            journal.update_replay(token, generation=2, status="stopped")
++        runner = AgentRunner(
++            client,
++            driver,
++            journal,
++            clock,
++            device_id=client.job.spec.device_id,
++            sleep=clock.sleep,
++            run_seconds=2,
++        )
++        assert runner.run_once().state == "completed"
++    assert driver.calls.count("start") == 1
++
++
++def test_replay_contradictory_stopped_pending_marker_blocks_remote_job(tmp_path):
++    from test_runner import Client, Clock, Driver
++
++    from swu_happyrun.agent.runner import AgentRunner
++
++    clock = Clock()
++    client, driver = Client(clock), Driver()
++    path = tmp_path / "runs.sqlite"
++    reserved(path, client.job.spec.device_id)
++    marker = marker_path(path, client.job.spec.device_id)
++    value = json.loads(marker.read_text())
++    value.update(status="stopped", probe_pending=True)
++    marker.write_text(json.dumps(value), encoding="utf-8")
++    with RunJournal(path) as journal:
++        runner = AgentRunner(
++            client,
++            driver,
++            journal,
++            clock,
++            device_id=client.job.spec.device_id,
++            sleep=clock.sleep,
++            run_seconds=2,
++        )
++        with pytest.raises(UnsafeReplay, match="journal_invalid"):
++            runner.run_once()
++    assert driver.calls == []
++    assert client.states == []
+diff --git a/tests/agent/test_replay_private_input.py b/tests/agent/test_replay_private_input.py
+new file mode 100644
+index 0000000..72c00a1
+--- /dev/null
++++ b/tests/agent/test_replay_private_input.py
+@@ -0,0 +1,127 @@
++"""Replay inputs must be bounded regular files before device construction."""
++
++import json
++import os
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++
++from swu_happyrun.drivers.base import DriverError
++from swu_happyrun.drivers.mumu.virtual_replay import read_private_json
++
++
++def test_private_input_preserves_json_and_duplicate_key_validation(tmp_path):
++    source = tmp_path / "binding.json"
++    source.write_text('{"name":"合成 fixture"}', encoding="utf-8")
++    assert read_private_json(source) == {"name": "合成 fixture"}
++    source.write_text('{"value":1,"value":2}', encoding="utf-8")
++    with pytest.raises(ValueError):
++        read_private_json(source)
++
++
++@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFO regression")
++def test_private_input_rejects_fifo_without_waiting_for_writer(tmp_path):
++    source = tmp_path / "binding.json"
++    os.mkfifo(source)
++    script = """
++from pathlib import Path
++import sys
++from swu_happyrun.drivers.base import DriverError
++from swu_happyrun.drivers.mumu.virtual_replay import read_private_json
++try:
++    read_private_json(Path(sys.argv[1]))
++except DriverError as error:
++    assert error.reason_code == 'replay_input_invalid'
++else:
++    raise AssertionError('FIFO accepted')
++"""
++    result = subprocess.run(
++        [sys.executable, "-c", script, str(source)],
++        capture_output=True,
++        text=True,
++        timeout=5,
++        check=False,
++    )
++    assert result.returncode == 0, result.stderr
++
++
++def test_private_input_bounds_content_even_if_metadata_is_stale(tmp_path, monkeypatch):
++    source = tmp_path / "binding.json"
++    source.write_text("{}", encoding="utf-8")
++    before = source.stat()
++    source.write_bytes(b" " * 1_000_001 + b"{}")
++    real_stat = Path.stat
++    real_lstat = Path.lstat
++
++    def stale_stat(path, *args, **kwargs):
++        return before if path == source else real_stat(path, *args, **kwargs)
++
++    def stale_lstat(path, *args, **kwargs):
++        return before if path == source else real_lstat(path, *args, **kwargs)
++
++    monkeypatch.setattr(Path, "stat", stale_stat)
++    monkeypatch.setattr(Path, "lstat", stale_lstat)
++    monkeypatch.setattr(os, "fstat", lambda fd: before)
++    with pytest.raises(DriverError, match="replay_input_invalid"):
++        read_private_json(source)
++
++
++def test_private_input_rejects_directory(tmp_path):
++    with pytest.raises(DriverError, match="replay_input_invalid"):
++        read_private_json(tmp_path)
++
++
++def test_private_input_rejects_link(tmp_path):
++    source = tmp_path / "binding.json"
++    source.write_text(json.dumps({"binding": "synthetic"}), encoding="utf-8")
++    link = tmp_path / "link.json"
++    try:
++        link.symlink_to(source)
++    except OSError:
++        pytest.skip("symlink creation is unavailable")
++    with pytest.raises(DriverError, match="replay_input_invalid"):
++        read_private_json(link)
++
++
++@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFO regression")
++def test_private_input_rejects_fifo_swapped_after_inspection(tmp_path, monkeypatch):
++    source = tmp_path / "binding.json"
++    source.write_text("{}", encoding="utf-8")
++    real_open = os.open
++
++    def replace_with_fifo(path, flags, *args, **kwargs):
++        if Path(path) == source:
++            source.unlink()
++            os.mkfifo(source)
++            # Assert the bounded-open guard before actually opening the FIFO.
++            assert flags & os.O_NONBLOCK
++        return real_open(path, flags, *args, **kwargs)
++
++    monkeypatch.setattr(os, "open", replace_with_fifo)
++    with pytest.raises(DriverError, match="replay_input_invalid"):
++        read_private_json(source)
++
++
++def test_private_input_rejects_replaced_regular_file(tmp_path, monkeypatch):
++    source = tmp_path / "binding.json"
++    source.write_text("{}", encoding="utf-8")
++    replacement = tmp_path / "replacement.json"
++    replacement.write_text('{"changed":true}', encoding="utf-8")
++    real_open = os.open
++
++    def replace_before_open(path, flags, *args, **kwargs):
++        if Path(path) == source:
++            replacement.replace(source)
++        return real_open(path, flags, *args, **kwargs)
++
++    monkeypatch.setattr(os, "open", replace_before_open)
++    with pytest.raises(DriverError, match="replay_input_invalid"):
++        read_private_json(source)
++
++
++def test_private_input_allows_exact_byte_limit(tmp_path):
++    source = tmp_path / "binding.json"
++    source.write_bytes(b" " * 999_998 + b"{}")
++    assert read_private_json(source) == {}
