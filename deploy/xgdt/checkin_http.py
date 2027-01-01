@@ -31,11 +31,25 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-for _entry in (str(HERE), str(HERE.parent / "ruishu")):
+
+# 仓库里 ruishu.py 是 deploy/xgdt 的兄弟目录 deploy/ruishu；装到服务器后两者分居
+# /opt/swu-checkin-rust-v4 与 /opt/swu-checkin-xgdt，所以由 SWUDK_RUISHU_DIR 指明。
+# 只保留一份 ruishu.py：两条通路共用同一个状态写入器与退出码定义。
+_RUISHU_DIRS = [p for p in (os.environ.get("SWUDK_RUISHU_DIR", "").strip(), str(HERE.parent / "ruishu")) if p]
+# 逆序 insert：最终 sys.path 为 [本目录, SWUDK_RUISHU_DIR, 仓库内 deploy/ruishu, …]，
+# 本目录要排在最前（vendored 的 src/gateway 从这里解析），显式指定也要排在仓库布局之前。
+for _entry in reversed([str(HERE), *_RUISHU_DIRS]):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
-import ruishu  # noqa: E402  复用状态写入、退出码与凭据读取，两条通路产出的记录完全同构
+try:
+    import ruishu  # noqa: E402  复用状态写入、退出码与凭据读取，两条通路产出的记录完全同构
+except ModuleNotFoundError as exc:  # noqa: E402
+    if exc.name not in (None, "ruishu"):
+        raise  # ruishu.py 找到了、是它自己的依赖缺失，别把它说成「找不到 ruishu.py」
+    raise ModuleNotFoundError(
+        f"找不到 ruishu.py：请设置 SWUDK_RUISHU_DIR 指向含 ruishu.py 的目录（已尝试 {_RUISHU_DIRS}）"
+    ) from exc
 from src.captcha import recognize_captcha  # noqa: E402
 from src.errors import (  # noqa: E402
     AuthenticationError,

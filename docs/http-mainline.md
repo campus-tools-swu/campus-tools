@@ -34,6 +34,7 @@
 | `SWUDK_STATUS_FILE` | `/var/lib/swu-checkin/status.json` | 与 v4、通知器共用 |
 | `SWUDK_LOCK_FILE` | `/var/lib/swu-checkin/checkin.lock` | **两条通路共用同一把 flock**，不会同时提交 |
 | `SWUDK_XGDT_STATE_DIR` | 取 `SWUDK_STATUS_FILE` 所在目录 | 会话库根，上游在其下写 `.private/swu.db`；手工 `--probe` 建议指到临时目录，免得留下 root 属主的库文件 |
+| `SWUDK_RUISHU_DIR` | 仓库内为 `deploy/ruishu` | `ruishu.py` 所在目录。装到服务器后两条通路分居 `/opt/swu-checkin-rust-v4` 与 `/opt/swu-checkin-xgdt`，由 unit 指定；**不要复制第二份 `ruishu.py`**，否则退出码与状态语义会分叉 |
 | `SWUDK_SKIP_IF_DONE` | `1` | 当天已记成功终态时直接跳过（`--probe` 不受影响） |
 
 退出码沿用既有语义：`0` 今日已了结（已签到 / 不在打卡时段）、`1` 签到成功、`3` 登录失败、`4` 数据或协议异常（含「提交已受理，待平台确认」）。
@@ -46,6 +47,7 @@
 sudo install -d -m 0755 /opt/swu-checkin-xgdt
 sudo install -m 0644 deploy/xgdt/checkin_http.py deploy/xgdt/VENDORED.md /opt/swu-checkin-xgdt/
 sudo cp -a deploy/xgdt/gateway deploy/xgdt/src /opt/swu-checkin-xgdt/
+# ruishu.py 仍由 v4 的 /opt/swu-checkin-rust-v4 提供，unit 已用 SWUDK_RUISHU_DIR 指过去
 sudo install -m 0644 deploy/systemd/swu-checkin-http.service /etc/systemd/system/
 sudo install -m 0644 deploy/systemd/swu-checkin-http.timer /etc/systemd/system/
 sudo systemctl daemon-reload

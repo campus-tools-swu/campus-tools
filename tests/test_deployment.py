@@ -156,6 +156,8 @@ def test_http_line_units_mirror_the_browser_path_without_a_browser():
     assert "Environment=SWUDK_STATUS_FILE=/var/lib/swu-checkin/status.json" in unit
     assert "Environment=SWUDK_LOCK_FILE=/var/lib/swu-checkin/checkin.lock" in unit
     assert "Environment=SWUDK_XGDT_STATE_DIR=/var/lib/swu-checkin" in unit
+    # 装到服务器后 ruishu.py 在 v4 的目录里，不复制第二份，靠这个变量指过去。
+    assert "Environment=SWUDK_RUISHU_DIR=/opt/swu-checkin-rust-v4" in unit
     assert "ExecStart=/opt/swu-checkin-v4/venv/bin/python /opt/swu-checkin-xgdt/checkin_http.py" in unit
     # 主线的意义就在于不启动 Chromium：unit 不该再带 Playwright 浏览器路径，
     # 超时也应按秒级而非 v4 的 600 秒预算来设。

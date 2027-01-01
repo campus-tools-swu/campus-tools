@@ -16,6 +16,8 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=SWUDK_STATUS_FILE=/var/lib/swu-checkin/status.json
 Environment=SWUDK_LOCK_FILE=/var/lib/swu-checkin/checkin.lock
 Environment=SWUDK_XGDT_STATE_DIR=/var/lib/swu-checkin
+# 两条通路共用同一份 ruishu.py（状态写入与退出码的定义处），不在这里复制第二份。
+Environment=SWUDK_RUISHU_DIR=/opt/swu-checkin-rust-v4
 ExecStart=/opt/swu-checkin-v4/venv/bin/python /opt/swu-checkin-xgdt/checkin_http.py
 StateDirectory=swu-checkin
 StateDirectoryMode=0770

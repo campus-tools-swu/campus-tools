@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -122,3 +123,64 @@ def test_lock_is_optional_when_the_path_is_unusable(tmp_path: Path, monkeypatch:
     module = _load_adapter()
     monkeypatch.setenv("SWUDK_LOCK_FILE", str(tmp_path / "missing" / "checkin.lock"))
     assert module.acquire_lock() is None
+
+
+def _with_fresh_ruishu(loader, prune: tuple[str, ...] = ()) -> ModuleType:  # noqa: ANN001
+    """Reload the adapter with an uncached `ruishu` and an unpolluted `sys.path`.
+
+    适配层在 import 时往 `sys.path` 里插目录，而这个进程里路径是全局的：不清理的话，
+    上一个用例插入的目录会先于本用例的回退路径命中，「找不到」那条分支永远测不到。
+
+    `prune` 列出要临时从 `sys.path` 摘掉的目录——前面那些直接 `_load_adapter()` 的用例已经把
+    仓库的 `deploy/ruishu` 放进去了，不摘掉就模拟不出「两条路都找不到」。
+    """
+    saved_module = sys.modules.pop("ruishu", None)
+    saved_path = list(sys.path)
+    if prune:
+        sys.path[:] = [entry for entry in saved_path if entry not in prune]
+    try:
+        return loader()
+    finally:
+        sys.modules.pop("ruishu", None)
+        if saved_module is not None:
+            sys.modules["ruishu"] = saved_module
+        sys.path[:] = saved_path
+
+
+def test_swudk_ruishu_dir_points_at_the_installed_layout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """服务器上 ruishu.py 装在 /opt/swu-checkin-rust-v4，不是 deploy 的兄弟目录。"""
+    rust_dir = tmp_path / "swu-checkin-rust-v4"
+    rust_dir.mkdir()
+    (rust_dir / "ruishu.py").write_text("MARKER = True\n", encoding="utf-8")
+    monkeypatch.setenv("SWUDK_RUISHU_DIR", str(rust_dir))
+    module = _with_fresh_ruishu(_load_adapter)
+    assert module.ruishu.MARKER is True
+
+
+def test_falls_back_to_the_repository_sibling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """指向不存在的目录时回落到 deploy/ruishu，仓库内跑测试仍可用。"""
+    monkeypatch.setenv("SWUDK_RUISHU_DIR", str(tmp_path / "nowhere"))
+    module = _with_fresh_ruishu(_load_adapter)
+    assert module.ruishu.SUCCESS == 1
+
+
+def test_missing_ruishu_names_the_variable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """报错要说清变量名与已试过的路径，否则服务器上只留下一个裸的 ModuleNotFoundError。
+
+    这里把适配层复制到一棵没有 `../ruishu` 兄弟目录的临时树里，模拟「两条通路都找不到」，
+    真跑那条 import 失败分支（在仓库里跑永远命中 deploy/ruishu）。
+    """
+    orphan = tmp_path / "xgdt"
+    orphan.mkdir()
+    (orphan / "checkin_http.py").write_text(ADAPTER.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setenv("SWUDK_RUISHU_DIR", str(tmp_path / "nowhere"))
+
+    def load() -> ModuleType:
+        spec = importlib.util.spec_from_file_location("swu_checkin_http_orphan", orphan / "checkin_http.py")
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    with pytest.raises(ModuleNotFoundError, match="SWUDK_RUISHU_DIR"):
+        _with_fresh_ruishu(load, prune=(str(REPO / "deploy" / "ruishu"),))
