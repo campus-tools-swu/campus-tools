@@ -13,11 +13,86 @@
 
 ---
 
+## 这个仓库现在干两件事
+
+一句话：**打卡是「装完别管」，乐跑是「每天两下」。** 下表最后一列区分「已合并」与「已验收」，别把它们混起来读。
+
+| | 查寝打卡 | 步道乐跑 |
+| --- | --- | --- |
+| 谁触发 | systemd timer（服务器）或桌面版计划任务 | 人 |
+| 自动 / 手动 | **自动** | **手动**（乐跑不做定时任务） |
+| 现在能敲什么 | `swu-checkin probe` / `status` / `run`；瑞数适配线 `deploy/ruishu/ruishu.py` | `python3 deploy/lpt/lpt.py doctor` / `login` / `gen` / `push` / `verify`（Windows：`py -3 deploy\lpt\lpt.py …`） |
+| 成功判据（唯一来源） | [`contracts/checkin-status-v1.json`](contracts/checkin-status-v1.json)：必须回读 `QD_INFO.HAS_QD == "1"`，接口返回成功不算 | [`contracts/run-record-status-v1.json`](contracts/run-record-status-v1.json)：**上传成功 ≠ 学校有效记录** |
+| 真实状态 | 生产在用（服务器 timer 每晚窗口内触发 5 次） | 命令、契约与离线测试已就绪；**真实账号线上尚未验收** |
+
+### 查寝打卡怎么干
+
+**第一次（Linux 服务器，照抄就行）**
+
+```bash
+sudo bash deploy/ruishu/install-v4-server.sh                   # 1. 装：Rust 包 + venv + Chromium + unit（只装，不开定时）
+sudo systemctl start swu-checkin-v4.service                    # 2. 试一次（注意：这一步是真实提交，不是演练）
+sudo journalctl -u swu-checkin-v4.service -n 20 --no-pager     # 3. 看日志（不会出现账号 / 密码 / token / 坐标）
+systemctl list-timers swu-checkin-v4.timer --no-pager          # 4. 看清下一次触发时间
+sudo systemctl enable --now swu-checkin-v4.timer               # 5. 看准了再开定时，之后就不用管了
+```
+
+**看什么算成功**：日志里出现 TAC 通过、`getKqInfo code=0`、`status recorded: [...]` 且 `Result=success`；`sudo cat /var/lib/swu-checkin/status.json` 里 `successful` 为 `true`。若记 `3`（TAC 12 轮没过，登录失败）属正常保护，**不要盲目连续重跑**。
+
+**平时想知道今天怎么样**
+
+```bash
+swu-checkin status   # 读本地 status.json，并用退出码告诉脚本今天怎么样
+swu-checkin probe    # 只读体检：请假 / 任务 / 是否已完成 / 位置核验，不提交
+swu-checkin run      # 手动提交当日查寝（提交后仍会回读学校接口确认）
+```
+
+- **定时**：`swu-checkin-v4.timer` 在 **21:10 / 21:29 / 21:45 / 22:30 / 23:00**（Asia/Shanghai）触发（学校开窗实测 21:00–23:30，第一个时点留了开窗余量，后四个是兜底）；通知由 `swu-checkin-notify.timer` 在 **23:35** 发一次。
+- **Windows / macOS 想让它自己打卡**：装 Setup 安装版或 Portable 免安装版，在桌面版里开计划任务（Windows 走原生 `ITaskService`，定时触发不弹黑框）；学校认证挂了时用「钉钉扫码登录」或「导入令牌 / Cookie」应急。见 [Windows 桌面版](docs/windows-desktop.md)、[免安装版](docs/windows-portable.md) 与 [macOS 预览](docs/macos-desktop.md)。
+- 深入：[Linux systemd 部署](DEPLOYMENT.md)、[瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)、[纯 HTTP 主线](docs/http-mainline.md)、[CLI 与状态码参考](docs/cli-reference.md)。
+
+### 步道乐跑怎么干
+
+第一次用按这个顺序（`<...>` 是要你填的）：
+
+```bash
+python3 deploy/lpt/lpt.py doctor                               # 1. 离线自检：配置 / 轨迹 / token 权限
+read -rs TOKEN && export SWU_LPT_TOKEN="$TOKEN"                 # 2. 仅登录态过期时要做，别让 token 进 shell 历史
+python3 deploy/lpt/lpt.py login                                 #    写入登录态（token 文件自动 0600）
+python3 deploy/lpt/lpt.py gen                                   # 3. 生成今天的待上传记录（不联网；--date 可补历史）
+python3 deploy/lpt/lpt.py push                                  # 4. 上传 + 立即回查学校侧
+python3 deploy/lpt/lpt.py verify                                # 5. 结论：它说 school_recorded 才算成
+```
+
+**看什么算成功**：只有 `verify` 给出 `school_recorded`（退出码 `0`）**并且学校 App 里能看到这条记录**。`push` 返回 `0` 之外的一切现象都不作结论。
+
+**各平台怎么敲**（同一个脚本，只是解释器写法不同；需要 Python ≥ 3.11，仓库按 3.13 测试，**零第三方依赖**）
+
+| 平台 | 写法 | 注意点 |
+| --- | --- | --- |
+| Linux / macOS | `python3 deploy/lpt/lpt.py <命令>` | `doctor` 会检查 token 文件是否 `0600` |
+| Windows 10/11 | `py -3 deploy\lpt\lpt.py <命令>`（或 `python deploy\lpt\lpt.py …`） | 跳过权限检查（Windows 的 `chmod` 只映射只读位）；账本落在 `%USERPROFILE%\.local\state\swu-lpt\` |
+
+- 平时一天就两个动作：`gen` 一次、`push` 一次。
+- `push` 给出 `2 upload_unconfirmed`（上传已受理、学校侧还没记录）时**不要重传**——重复上传会被平台判重复，等几分钟只跑 `verify`。
+- 名字要说准：目标形态写作 `swu lpt …`，但**当前实际入口就是上面这行 `python3 deploy/lpt/lpt.py`**（`rust/cli` 的 `swu` 里还没有 `lpt` 子命令）。
+- 逐步操作与各退出码含义见 [`deploy/lpt/README.md`](deploy/lpt/README.md)（含「首次真实验收」runbook、平台差异与当前边界）。
+
+### 两件事共用的三条规矩
+
+1. **业务码只有一个来源**：`contracts/*.json`。改实现不改契约（或反过来）都会被 `tests/test_contracts.py` 拦住。
+2. **两边都在 CI 里**：主链由必需的 `quality` 把关；并入的 `rust/cli`、`py/happyrun`、`py/runhelper` 由 `imported-quality` 按改动路径把关。
+3. **许可不统一**：根是 MatchAll 非商业许可，但 `rust/cli/` 是 AGPL-3.0、`py/runhelper/` 与 `deploy/xgdt/` 是 MIT——**根 `LICENSE` 不代表整个仓库**，逐目录判定见 [仓库布局](docs/repository-layout.md)。
+
+---
+
 ## AI Agent 辅助部署（推荐）
 
 想直接让你的 AI Agent（**Antigravity / Claude Code / Codex / OpenClaw / Cursor**）帮你检查环境、下载校验、安装或从旧版无缝升级？
 
 👉 直接打开 **[AI Agent 辅助部署指南（`docs/agent-deployment.md`）](docs/agent-deployment.md)**，复制对应场景的提示词发给你的 Agent 即可（内建安全防泄密、SHA-256 核验、只读 probe 先行与回滚保护规范）。
+
+现在共 **8 个场景**：场景一~六是自动打卡（Linux 服务器、Windows、macOS、GitHub Actions、日常巡检、v4 瑞数适配），**场景七~八是步道乐跑**（Linux·macOS 与 Windows 的手动上传，含「`push` 给出 2 不许重传」这类硬规则）。
 
 ---
 

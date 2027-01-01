@@ -11,6 +11,7 @@
 | `py/happyrun/` | 步道乐跑：协议研究、契约、调度服务、Windows 交付（原 `swu-happyrun`） | 无独立 LICENSE，随根许可 | 已并入，待收敛 |
 | `py/runhelper/` | 同学的乐跑 + 查寝实现（`rebornnight/run-helper`） | **MIT**（`py/runhelper/LICENSE`） | 已并入，内核待移植进主链 |
 | `deploy/xgdt/` | 学工平台纯 HTTP 通路的 vendored 代码（`Sorynthia/swu-checkin`） | **MIT**（见 `deploy/xgdt/VENDORED.md`） | vendored |
+| `deploy/lpt/` | 步道乐跑手动上传 CLI（`doctor` / `login` / `gen` / `push` / `verify`），状态语义取自 `contracts/run-record-status-v1.json` | 随根许可 | 已实现，线上待验收 |
 | `docs/`、`contracts/` | 打卡侧文档与跨实现状态契约 | 随根许可 | 主线 |
 
 ## 许可不能想当然
@@ -45,6 +46,7 @@
 swu-browser.service      唯一 Chrome 实例：持久 profile、CDP 127.0.0.1:9222、专用用户、无头
   ├─ swu checkin …       自动（systemd timer 五时点）：纯 HTTP 主线优先，瑞数改版才借 Chrome 兜底
   ├─ swu lpt …           手动：login（扫微信码）→ gen → push → verify（回查学校有效记录）
+  │                      现由 `deploy/lpt/lpt.py` 提供（Python 标准库；真实账号首次上传后要用 verify 确认 school_recorded）
   └─ swu jw …            教务/办事大厅：纯 HTTP，本来就不需要 Chrome
 ```
 
@@ -60,4 +62,4 @@ swu-browser.service      唯一 Chrome 实例：持久 profile、CDP 127.0.0.1:9
 | [`swu-busmini`](https://github.com/campus-tools-swu/swu-busmini) | MIT | 微信小程序形态，不是 `swu` 命令的一部分 |
 | [`swu-computerscience`](https://github.com/campus-tools-swu/swu-computerscience) | MIT | 课程与算法学习记录，不是工具 |
 
-「一个 Chrome 套件」的范围只覆盖打卡、教务 CLI 与步道乐跑；上表三个是校园生态的其他部分，各自留独立 CI 与部署回路。两个源仓 `swu-cli`、`swu-happyrun` 的代码已进本仓，**独立仓于 2027-01-01 删除**（删除不留重定向，所以 issue 讨论与未合并 PR 的 diff 已导出到 [存档](archive/README.md)）；外部同学的 `rebornnight/run-helper` 不在组织内，保留原处作上游对照。
+「一个 Chrome 套件」的范围只覆盖打卡、教务 CLI 与步道乐跑；上表三个是校园生态的其他部分，各自留独立 CI 与部署回路。两个源仓 `swu-cli`、`swu-happyrun` 的代码已进本仓，**独立仓于 2027-01-01 归档（archived，只读）**；彻底删除需要 token 具备 `delete_repo` scope，未授予期间保持只读归档。因为 GitHub 删除仓库**不留重定向**，issue 讨论与未合并 PR 的 diff 已先导出到 [存档](archive/README.md)；外部同学的 `rebornnight/run-helper` 不在组织内，保留原处作上游对照。
