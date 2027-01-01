@@ -554,3 +554,109 @@ def test_tac_check_window_waits_out_the_empty_captures(monkeypatch: pytest.Monke
 
     monkeypatch.setenv("SWUDK_TAC_CHECK_WAIT", "12")
     assert _load_adapter().TAC_CHECK_WAIT == 12.0
+
+
+def _png_data_url(img: object) -> str:
+    import cv2
+
+    ok, buf = cv2.imencode(".png", img)
+    assert ok
+    return "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode()
+
+
+def _synthetic_captcha() -> tuple[str, str, float, float]:
+    """块状噪声背景 + 从缺口处裁下的滑块图（tianai 的两张图就是这个关系）。"""
+    import cv2
+    import numpy as np
+
+    rng = np.random.default_rng(7)
+    small = rng.integers(0, 256, (25, 50, 3), dtype=np.uint8)
+    bg = cv2.resize(small, (400, 200), interpolation=cv2.INTER_NEAREST)
+    x, y, w, h = 210, 70, 40, 40
+    piece = bg[y : y + h, x : x + w].copy()
+    return _png_data_url(bg), _png_data_url(piece), x + w / 2.0, y + h / 2.0
+
+
+def test_find_hole_template_locks_onto_the_planted_piece() -> None:
+    module = _load_adapter()
+    bg_src, piece_src, want_x, want_y = _synthetic_captcha()
+    got = module.find_hole_template(bg_src, piece_src)
+    assert got is not None
+    assert abs(got[0] - want_x) <= 1.0, f"模板匹配偏了 {got[0] - want_x:+.1f}px，容错窗只有 ±5px"
+    assert abs(got[1] - want_y) <= 1.0
+    assert got[2] > 0.9
+
+
+def test_template_peak_slides_when_the_hole_loses_texture() -> None:
+    """洞被压暗后，模板匹配的峰值会跑到别处 —— 所以单路估计不能独占一次提交。
+
+    夹具是块状噪声图，把缺口区域乘 0.45（tianai 的缺口是压暗而非平涂）。峰值落点
+    离真值超过 TAC_AGREE_PX，而它的分数仍然高过 SWUDK_TAC_TM_MIN_SCORE，说明
+    「只看分数」拦不住这种误读；两路估计一致才提交才拦得住。
+    """
+    import cv2
+    import numpy as np
+
+    module = _load_adapter()
+    bg_src, piece_src, want_x, want_y = _synthetic_captcha()
+    raw = cv2.imdecode(np.frombuffer(base64.b64decode(bg_src.split(",", 1)[1]), np.uint8), cv2.IMREAD_COLOR)
+    raw[70:110, 210:250] = (raw[70:110, 210:250] * 0.45).astype(np.uint8)
+    got = module.find_hole_template(_png_data_url(raw), piece_src)
+    assert got is not None
+    assert abs(got[0] - want_x) + abs(got[1] - want_y) > module.TAC_AGREE_PX, "这版夹具已经不再误判，请重看这条证据"
+    assert got[2] > module.TAC_TM_MIN_SCORE, "分数高于阈值却仍然错位：阈值单独不够，一致门控是必需的"
+
+
+def test_find_hole_template_rejects_unusable_inputs() -> None:
+    module = _load_adapter()
+    bg_src, piece_src, _wx, _wy = _synthetic_captcha()
+    assert module.find_hole_template(bg_src, "") is None
+    assert module.find_hole_template(bg_src, {"not": "a string"}) is None  # 假 page 回的是几何字典
+    assert module.find_hole_template("data:image/png;base64,%%%", piece_src) is None
+    assert module.find_hole_template(piece_src, bg_src) is None  # 滑块图比背景大 -> 不猜
+
+
+def _drive_estimate(
+    module: object,
+    tm_result: tuple[float, float, float] | None,
+    *,
+    mask_result: tuple[float, float, float] | None = (100.0, 60.0, 900.0),
+    attempts: int = 1,
+) -> list[float]:
+    """按给定的两路估计跑 do_tac（check 一律「未通过」），返回真正拖过的目标距离。"""
+    drags: list[float] = []
+    module.TAC_MAX_ATTEMPTS = attempts
+    module.TAC_BUDGET = 600.0
+    module.find_hole = lambda _src: mask_result
+    module.find_hole_template = lambda _bg, _piece: tm_result
+    module.slider_drag_distance = lambda hole_x, _nw, _sw: hole_x
+    module.drag_slider = lambda pg, btn, dest, rng: drags.append(dest)
+    module.wait_tac_result = lambda pg, timeout_s=0.0: ""  # noqa: ARG005
+    module.do_tac(_TacPage(["data:image/png;base6,AAAAAAAA"] * attempts))
+    return drags
+
+
+def test_do_tac_submits_when_the_two_estimates_agree() -> None:
+    """两路一致（差 5 px < 12）就提交，并采用模板匹配那个更硬的答案。"""
+    module = _load_adapter()
+    drags = _drive_estimate(module, (105.0, 60.0, 0.9), attempts=3)
+    assert drags[0] == 105.0, "一致时应采用模板匹配的结果"
+
+
+def test_do_tac_refuses_to_burn_a_submission_on_disagreement() -> None:
+    """两路差 100 px：前两次换图，最后一次无条件拖（沿用今天的掩膜口径）。"""
+    module = _load_adapter()
+    drags = _drive_estimate(module, (200.0, 60.0, 0.9), attempts=3)
+    assert len(drags) == 1, "不一致的图不该花提交预算，但不能整轮一次都不拖"
+    assert drags[0] == 100.0, "无条件兜底那一拖要维持现状（掩膜），别引入新变量"
+
+
+def test_do_tac_uses_the_template_when_the_mask_finds_nothing() -> None:
+    """掩膜找不到孔（历史上 58% 的尝试）时，模板匹配独路也要拖，不能空转。"""
+    module = _load_adapter()
+    assert _drive_estimate(module, (200.0, 60.0, 0.9), mask_result=None, attempts=3)[0] == 200.0
+
+
+def test_do_tac_still_reloads_when_neither_estimate_reads_the_picture() -> None:
+    module = _load_adapter()
+    assert _drive_estimate(module, None, mask_result=None, attempts=3) == []
