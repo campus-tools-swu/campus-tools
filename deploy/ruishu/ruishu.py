@@ -154,6 +154,12 @@ def on_req(r) -> None:
         if path not in SEEN_URLS:
             SEEN_URLS.add(path)
             log(f"tac check endpoint: {path}")
+        # 请求体是这件事里唯一的「服务端看到什么」证据：判定式是
+        # (lastTrack.x - firstTrack.x) / bgImageWidth，而 bgImageWidth 是 SDK 在图片 load
+        # 回调里用 jQuery 的 bgImg.width() 取的——面板当时藏着就可能是 0 或自然宽 600，
+        # 那时我们按 300 折算的位移会被整体判歪，光看 4001 分不出这两种。
+        post = r.post_data or ""
+        log(f"tac submit: {post[:150]} … {post[-130:]}" if len(post) > 280 else f"tac submit: {post}")
 
 
 def on_resp(r) -> None:
@@ -643,6 +649,11 @@ def do_tac(pg) -> bool:
         else:
             drag_slider_dispatch(pg, dest)
         body = wait_tac_result(pg, timeout_s=TAC_CHECK_WAIT)
+        # tips 是 SDK 自己给用户的结论：区分「页面本地就拒了（没发请求）」和「服务器判否」
+        tips = pg.evaluate(
+            "() => { const t = document.getElementById('tianai-captcha-tips');"
+            " return t ? t.textContent.trim().slice(0, 24) : ''; }"
+        )
         tm_part = f"{tm[0]:.1f}/{tm[2]:.2f}" if tm else "None"
         delta_part = f" delta={delta:.1f}" if delta is not None else ""
         # cap= 抓到的 /cas/check 响应条数：body 为空时分得清「学校根本没判」和「判了没抓到」
@@ -654,7 +665,8 @@ def do_tac(pg) -> bool:
                 cap_part += f" 请求[{' '.join(dict.fromkeys(TRAFFIC))[:110]}]"
         log(
             f"tac attempt={attempt} D={dest:.1f} est={est}{delta_part}{cap_part} tm={tm_part} "
-            f"piece={piece_kind} bg={bg}{' repeat' if repeats else ''} check={body[:110]}"
+            f"piece={piece_kind} nw={geo.get('nw')}{' repeat' if repeats else ''}"
+            f" tips={tips or '—'} check={body[:110]}"
         )
         if tac_ok(body):
             log(f"TAC SUCCESS D={dest:.1f}")
