@@ -62,4 +62,4 @@ swu-browser.service      唯一 Chrome 实例：持久 profile、CDP 127.0.0.1:9
 | [`swu-busmini`](https://github.com/campus-tools-swu/swu-busmini) | MIT | 微信小程序形态，不是 `swu` 命令的一部分 |
 | [`swu-computerscience`](https://github.com/campus-tools-swu/swu-computerscience) | MIT | 课程与算法学习记录，不是工具 |
 
-「一个 Chrome 套件」的范围只覆盖打卡、教务 CLI 与步道乐跑；上表三个是校园生态的其他部分，各自留独立 CI 与部署回路。两个源仓 `swu-cli`、`swu-happyrun` 的代码已进本仓，**独立仓于 2027-01-01 删除**（删除不留重定向，所以 issue 讨论与未合并 PR 的 diff 已导出到 [存档](archive/README.md)）；外部同学的 `rebornnight/run-helper` 不在组织内，保留原处作上游对照。
+「一个 Chrome 套件」的范围只覆盖打卡、教务 CLI 与步道乐跑；上表三个是校园生态的其他部分，各自留独立 CI 与部署回路。两个源仓 `swu-cli`、`swu-happyrun` 的代码已进本仓，**独立仓于 2027-01-01 归档（archived，只读）**；彻底删除需要 token 具备 `delete_repo` scope，未授予期间保持只读归档。因为 GitHub 删除仓库**不留重定向**，issue 讨论与未合并 PR 的 diff 已先导出到 [存档](archive/README.md)；外部同学的 `rebornnight/run-helper` 不在组织内，保留原处作上游对照。

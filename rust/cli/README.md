@@ -17,7 +17,7 @@ swu jw schedule --today
 
 发布流程为 Windows、macOS 和 Linux musl 的 x86_64、ARM64 生成归档。选择操作系统与处理器匹配的文件，使用同一版本的 `SHA256SUMS` 核对 SHA-256，然后将解压后的 `swu` 或 `swu.exe` 放入 PATH。发布附件还包括 Shell 和 PowerShell 安装脚本、Homebrew formula 与 Scoop manifest。[校验与打包](docs/release.md) · [版本与附件](https://github.com/campus-tools-swu/campus-tools/releases)
 
-> 2027-01-01 起本目录属于 **campus-tools 单仓**（原 `swu-cli` 独立仓已删除，issue / PR 存档见 [`docs/archive/swu-cli-issues.md`](../../docs/archive/swu-cli-issues.md)）。
+> 2027-01-01 起本目录属于 **campus-tools 单仓**（原 `swu-cli` 独立仓已归档（只读），issue / PR 存档见 [`docs/archive/swu-cli-issues.md`](../../docs/archive/swu-cli-issues.md)）。
 
 ## 常用命令
 
