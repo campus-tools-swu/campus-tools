@@ -5,7 +5,10 @@ from __future__ import annotations
 import base64
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
+import tempfile
 import urllib.parse
 from datetime import datetime
 from pathlib import Path
@@ -726,3 +729,35 @@ def test_record_status_repairs_legacy_detail_rows(tmp_path: Path, monkeypatch: p
     rows = json.loads(status.read_text(encoding="utf-8"))["attempts"]
     assert [r["message"] for r in rows] == ["网络错误或数据异常", "签到成功"]
     assert all(sorted(r) == ["at", "code", "message"] for r in rows), "多余的键也要一并抹掉"
+
+
+def test_find_hole_template_ignores_non_data_urls() -> None:
+    """页面里的 https 图标不能当模板：解不出像素应返回 None，而不是抛异常。
+
+    2027-01-02 的 `tm=None` ×15 就是这么来的——选择器返回了校徽的 https URL，
+    而异常被 `except Exception` 吞掉，故障看起来像「图读不出」而不是「取错了图」。
+    """
+    module = _load_adapter()
+    bg_src, piece_src, _wx, _wy = _synthetic_captcha()
+    assert module.find_hole_template(bg_src, "https://cas.example.edu.cn/logo.png") is None
+    assert module.find_hole_template("https://cas.example.edu.cn/bg.png", piece_src) is None
+
+
+def test_piece_selector_targets_the_sdk_element_and_data_urls() -> None:
+    """小图选择器要认 SDK 的 id，并且只接受 data: URL（否则模板匹配永远不生效）。"""
+    module = _load_adapter()
+    js = module.JS_TAC_PIECE_SRC
+    assert "tianai-captcha-slider-move-img" in js, "SDK 用小图 id 定位 templateImage"
+    assert "startsWith('data:')" in js, "https 图标解不出像素，必须在 JS 侧就挡掉"
+    assert js.count("return") == 2, "两条出口：命中 id，或退回「比背景小的 data: 图 / null」"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="需要 node 校验内联 JS")
+def test_piece_selector_js_is_valid_javascript() -> None:
+    module = _load_adapter()
+    with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8") as fh:
+        fh.write(f"const f = {module.JS_TAC_PIECE_SRC};\nconsole.log(typeof f);\n")
+        fh.flush()
+        proc = subprocess.run(["node", fh.name], capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stderr[:200]
+    assert proc.stdout.strip() == "function"

@@ -209,10 +209,14 @@ def find_hole_template(bg_src: str, piece_src: str) -> tuple[float, float, float
     import numpy as np
 
     def decode(src: str):
-        # b64decode is lenient (it drops bad characters), so an empty buffer can
-        # still reach imdecode — and imdecode *raises* on empty input.
+        # 只吃 data: URL：https 图标也会被 split(",") 切出一段垃圾再被宽容的 b64decode
+        # 混过去，最后由 imdecode 抛异常——异常曾经把「选错了图」伪装成「图读不出来」，
+        # 于是 tm=None 挂了 15 次也没人看得见原因（2027-01-02）。
+        head, sep, rest = src.partition(",")
+        if not sep or not head.startswith("data:"):
+            return None
         try:
-            raw = base64.b64decode(src.split(",", 1)[1])
+            raw = base64.b64decode(rest)
             return cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
         except Exception:
             return None
@@ -232,20 +236,24 @@ def find_hole_template(bg_src: str, piece_src: str) -> tuple[float, float, float
 
 
 JS_TAC_PIECE_SRC = """() => {
-    // The slider piece, not the background: tianai renders it as
-    // #tianai-captcha-slider-move-img, older builds only give a generic <img>.
-    // Picking the first <img> would pick the background back and template matching
-    // would then score 1.0 at x=0, which is worse than no estimate at all.
+    // tianai 的 SDK 把滑块小图放在 #tianai-captcha-slider-move-img
+    // （loadCaptchaForData: sliderImg.attr("src", data.data.templateImage)），
+    // 两张都是 data: URL。只认 data: 是这次的关键：页面上任何 https 图标（校徽、
+    // 头像）都会被 base64 解码成垃圾，而模板匹配需要它的真实像素。
+    // 2027-01-02 实测：按「第一张比背景小的 img」挑，15/15 次 tm=None。
     const bg = document.getElementById('tianai-captcha-slider-bg-img');
+    const isData = (el) => el && el.src && el.src.startsWith('data:');
+    const move = document.getElementById('tianai-captcha-slider-move-img');
+    if (isData(move)) return move.src;
+    // 旧版构建没有那个 id：退回「比背景小的第一张 data: 图」，仍然不要背景本身
+    // （背景自己当模板会在 x=0 得满分，比没有估计更糟）。
     const imgs = Array.from(document.querySelectorAll('img')).filter(
-        (el) => el !== bg && el.src && el.naturalWidth > 4
+        (el) =>
+            isData(el) &&
+            el !== bg &&
+            (!bg || !bg.naturalWidth || el.naturalWidth < bg.naturalWidth)
     );
-    if (!imgs.length) return null;
-    if (bg && bg.naturalWidth) {
-        const smaller = imgs.filter((el) => el.naturalWidth < bg.naturalWidth);
-        if (smaller.length) return smaller[0].src;
-    }
-    return imgs[0].src;
+    return imgs.length ? imgs[0].src : null;
 }"""
 
 
@@ -341,11 +349,15 @@ def do_tac(pg) -> bool:
         )
         hole = find_hole(src) if src else None
         piece = pg.evaluate(JS_TAC_PIECE_SRC)
+        if isinstance(piece, str):
+            piece_kind = "data" if piece.startswith("data:") else f"url:{piece[:24]}"
+        else:
+            piece_kind = "none" if not piece else f"bad:{type(piece).__name__}"
         tm = find_hole_template(src, piece) if src and piece else None
         last_chance = attempt == TAC_MAX_ATTEMPTS
         if not geo or not (hole or tm):
             reloads += 1
-            log(f"tac attempt={attempt} hole=None reloads={reloads}")
+            log(f"tac attempt={attempt} hole=None piece={piece_kind} reloads={reloads}")
             continue
         # 两个独立估计（色域掩膜 + 模板匹配）一致的读数才值得花一次提交：TAC 只接受
         # oriPercentage ± 0.02，任一路偏 10 px 就是一次白提交；不一致只损失一次换图。
@@ -388,7 +400,7 @@ def do_tac(pg) -> bool:
         delta_part = f" delta={delta:.1f}" if delta is not None else ""
         log(
             f"tac attempt={attempt} D={dest:.1f} est={est}{delta_part} tm={tm_part} "
-            f"bg={bg}{' repeat' if repeats else ''} check={body[:110]}"
+            f"piece={piece_kind} bg={bg}{' repeat' if repeats else ''} check={body[:110]}"
         )
         if tac_ok(body):
             log(f"TAC SUCCESS D={dest:.1f}")
