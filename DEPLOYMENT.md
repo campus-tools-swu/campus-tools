@@ -288,7 +288,7 @@ sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
 
 上面四步可以一条命令做完：`sudo bash deploy/ruishu/install-v4-server.sh [tag] [variant]`（默认 `v4.0.0 with-ocr`，用 `SWU_PY` 指定 ≥ 3.13 的解释器）。脚本按「Rust 发行包（内外两层 SHA-256 都验）→ venv + 适配器 + Chromium → unit」三段执行，换版本只换 symlink，旧目录留在 `/opt/swu-checkin-releases/<tag>`；**只安装不 enable timer**——`enable` 之后的第一次触发就是一次真实提交。
 
-v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；启用 v4 后把不用的那条线的 timer 停用即可（同一账号只保留一套调度），回滚时反向操作。`TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮拖拽的最坏耗时；适配器另有 `SWUDK_TAC_BUDGET`（默认 240 秒）总预算，`do_tac` 耗尽即记 `3` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
+v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；启用 v4 后把不用的那条线的 timer 停用即可（同一账号只保留一套调度），回滚时反向操作。`TimeoutStartSec=600` 覆盖 TAC 最多 15 次换图 × 每轮拖拽的最坏耗时；适配器另有 `SWUDK_TAC_BUDGET`（默认 240 秒）总预算，`do_tac` 耗尽即记 `3` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 
 ---
 

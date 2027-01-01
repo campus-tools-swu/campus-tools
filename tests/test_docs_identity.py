@@ -235,3 +235,23 @@ def test_legacy_version_numbers_only_appear_next_to_an_archive_marker() -> None:
         if "v2.4.1" in line and not any(marker in line for marker in ARCHIVE_MARKERS)
     ]
     assert offenders == [], f"旧版号缺少存档标记：{offenders}"
+
+
+def test_tac_failure_is_documented_as_the_adapter_records_it() -> None:
+    """v4 适配器把「TAC 没过」记成 `4` + `滑块校验失败`，上限来自 `SWUDK_TAC_MAX_ATTEMPTS`。
+
+    2027-01-01 首跑当晚核对：文档写的是「记 `3` / 12 轮」，而 `status.json` 里是
+    `21:30:12 code 4 滑块校验失败`（15 次换图全被 `基础校验失败` 挡回）。测试直接把
+    次数默认值与终态从适配器源码里读出来，文档再漂就对不上。
+    """
+    source = (REPO / "deploy" / "ruishu" / "ruishu.py").read_text(encoding="utf-8")
+    match = re.search(r'SWUDK_TAC_MAX_ATTEMPTS",\s*"(\d+)"', source)
+    assert match is not None, "读不到适配器里 TAC 次数上限的默认值"
+    attempts = match.group(1)
+    assert 'finish(DATA_ERROR, "滑块校验失败", DATA_ERROR)' in source, "TAC 未通过的终态变了，请同步文档"
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert f"最多 {attempts} 次" in readme, f"README 要写清 TAC 换图上限（实际 {attempts} 次）"
+    assert "滑块校验失败" in readme, "README 要写清 TAC 未通过时记录的消息"
+    for rel in ("README.md", "DEPLOYMENT.md", "docs/agent-deployment.md"):
+        assert "12 轮" not in (REPO / rel).read_text(encoding="utf-8"), f"{rel} 还写着 TAC 12 轮"
