@@ -1,5 +1,8 @@
 # Android 手动客户端（`2.0.3`）
 
+> [!IMPORTANT]
+> **已弃用（2027-01-01）**：Android 与模拟器通路停止演进，仓库已移除 `android/`、`scripts/android/`、`packaging/android/` 与 `crates/swu-android-ffi`。本页保留为历史实现与验收记录，`v4.0.0` 及更早发布页里的 `SWUCheckin-2.0.3-android.apk` 仍可下载继续使用；当前部署方式见 [服务器部署](../DEPLOYMENT.md)、[Windows 桌面版](windows-desktop.md) 与 [macOS 桌面预览](macos-desktop.md)。
+
 Android 客户端已从 **Chaquopy/CPython 全面迁移至 Rust UniFFI 原生桥接（`crates/swu-android-ffi`）**，接入共享的 Rust `swu-core` 认证与签到核心。打开应用不会联网，也不会自动读取账号或签到。需要网络时由你主动点击查询、诊断或确认提交。
 
 ## 安装与使用

@@ -14,13 +14,6 @@ on:
       - "scripts/windows/**"
       - "scripts/macos/**"
       - "scripts/linux/**"
-      - "scripts/android/**"
-      - "android/**"
-      - "!android/artwork/previews/dark-home.png"
-      - "!android/artwork/previews/large-text.png"
-      - "!android/artwork/previews/light-home.png"
-      - "!android/artwork/swu-checkin-icon-preview.png"
-      - "!android/artwork/ui-preview.png"
       - "docs/releases/**"
       - "docs/macos-desktop.md"
       - "pyproject.toml"
@@ -30,7 +23,6 @@ on:
       - ".github/workflows/rust-cli.yml"
       - ".github/workflows/windows-desktop-rust.yml"
       - ".github/workflows/macos-desktop-rust.yml"
-      - ".github/workflows/android-feasibility.yml"
   workflow_dispatch:
   push:
     tags:
@@ -133,17 +125,9 @@ jobs:
     permissions:
       contents: read
 
-  android-verify:
-    needs: build-verify
-    uses: ./.github/workflows/android-feasibility.yml
-    with:
-      ref: ${{ github.sha }}
-    permissions:
-      contents: read
-
   stage-assets:
     name: release-stage-assets
-    needs: [build-verify, linux-cli, windows, macos, android-verify]
+    needs: [build-verify, linux-cli, windows, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

@@ -237,7 +237,7 @@ Issue 至少包含版本或 commit SHA、系统与 Python 版本、部署方式�
 - 没有后台任务、开机自启或自动签到；`--scheduled` 不受支持
 - 未签名身份/未公证警告不应通过关闭系统保护绕过；具体系统与架构、CI artifact、官方安全链接见 [macOS 桌面指南](macos-desktop.md)
 
-## Android 手动客户端
+## Android 手动客户端（已弃用）
 
 - 仅支持 Android 7.0 / API 24 及以上的 arm64-v8a、x86_64；32 位设备没有当前 APK 对应的原生运行库
 - 区分当前 1.1.4 / versionCode=10 的持久签名正式包和 `.feasibility` CI debug 验证；1.1.4 可从同包名、同证书的 0.1.2-preview 保持数据覆盖升级，但不是旧 debug 的覆盖升级，debug 中的账号须在正式包重输。版本/包名可在系统应用信息核对，签名和来源看该包报告；不因安装失败删除已有账号或擅自换证书

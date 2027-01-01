@@ -7,7 +7,6 @@ members = [
     "crates/swu-notify",
     "crates/swu-cli",
     "crates/swu-desktop",
-    "crates/swu-android-ffi",
 ]
 
 [workspace.package]

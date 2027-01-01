@@ -1,5 +1,8 @@
 # Android 运行环境与历史验收
 
+> [!IMPORTANT]
+> **已弃用（2027-01-01）**：模拟器与真机验收通路随 Android 客户端一起退役，`android-feasibility.yml`（已删除）不再运行。本页保留为历史运行环境与验收证据。
+
 > [!NOTE]
 > 本文主要记录 `0.1.x`–`1.1.x`（Chaquopy/Python）时期的运行环境与历史验收基线；自 **`2.0.0+`（当前 `2.0.3 / versionCode=14`）起，Android 已切换为 Rust UniFFI 原生绑定**（`crates/swu-android-ffi`），当前客户端说明、16 KB 对齐构建与许可清单见 **[Android 手动客户端指南](android-client.md)** 与 **[v4.0.0 发行说明](releases/v4.0.0.md)**，旧 Python 版实现归档于 `archive/python-v2.4.1` 分支及 `v2.4.1` tag。
 
@@ -46,7 +49,7 @@ Gradle wrapper 与 distribution 都校验固定 SHA256。SDK 路径放本地 `an
 
 CI API24 保留 1536 MB / 2 核的轻量配置；API35 普通镜像固定 4096 MB 内存，16 KB 镜像固定 6144 MB，均为 4 核并记录配置。16 KB 官方 Google 镜像在默认 2560 MB 下曾触发 `lowmemorykiller`，前台测试进程被系统杀死；该失败必须保留系统日志并通过增加模拟器内存重新验证，不能忽略失败或降低测试要求。本机启动 API35 对应镜像也应显式传入 `-memory 4096` / `-memory 6144` 和 `-accel on`。
 
-[`android-feasibility.yml`](../.github/workflows/android-feasibility.yml) 分别构建双 ABI debug APK、运行 lint、核对 Python/ABI 与实际许可，并在 API24/4 KB、API35/4 KB、API35/16 KB x86_64 模拟器执行 instrumentation。它支持手动运行和 Release 预检的精确 `workflow_call(ref)`；PR 由 `release.yml` 的路径规则统一触发，原生工作流不再独立重复响应 PR。手动运行默认使用 `github.sha`。API35 实际页大小必须匹配矩阵。debug 每状态十项 × 首装/覆盖/清数据共 30 项，第二进程锁探针仅在 debug。公共 HTTPS 需网络，失败不改写为通过；各行使用 package job 的同一 APK/test APK，核对源 commit 和 SHA256。debug 临时证书包不会自动公开为 Release。
+`android-feasibility.yml`（已删除）分别构建双 ABI debug APK、运行 lint、核对 Python/ABI 与实际许可，并在 API24/4 KB、API35/4 KB、API35/16 KB x86_64 模拟器执行 instrumentation。它支持手动运行和 Release 预检的精确 `workflow_call(ref)`；PR 由 `release.yml` 的路径规则统一触发，原生工作流不再独立重复响应 PR。手动运行默认使用 `github.sha`。API35 实际页大小必须匹配矩阵。debug 每状态十项 × 首装/覆盖/清数据共 30 项，第二进程锁探针仅在 debug。公共 HTTPS 需网络，失败不改写为通过；各行使用 package job 的同一 APK/test APK，核对源 commit 和 SHA256。debug 临时证书包不会自动公开为 Release。
 
 持久签名 release 单独检查 canonical ID、版本、非 debuggable、内嵌 `assets/BUILD-INFO.json` 的干净 commit/tree、许可证清单、证书和全部 ELF/ZIP 16 KB 对齐；来源必须与当前选定源码一致，脏工作区拒绝发行构建。一次性模拟器脚本仅接受未装正式包名的环境，每行九项共享生产测试 × 三安装状态，再加合成账号同证书重装保持两项共 29。详细构建、签名保管与验收状态见 [客户端指南](android-client.md)。
 

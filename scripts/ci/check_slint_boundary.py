@@ -5,7 +5,7 @@ import sys
 
 
 def main():
-    roots = ("swu-core", "swu-platform", "swu-ocr", "swu-notify", "swu-cli", "swu-android-ffi")
+    roots = ("swu-core", "swu-platform", "swu-ocr", "swu-notify", "swu-cli")
     cmd = ["cargo", "tree", "--locked", "--all-features", "--target", "all", "--prefix", "none", "--format", "{p}"]
     for root in roots:
         cmd.extend(["-p", root])

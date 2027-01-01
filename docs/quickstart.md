@@ -4,7 +4,7 @@
 
 - 想由 AI Agent 自动帮你安装与体检：见 **[AI Agent 辅助部署指南](agent-deployment.md)**
 - Windows 桌面 / 免安装版：见 [Windows 桌面版](windows-desktop.md) 或 [Windows 免安装 ZIP](windows-portable.md)
-- macOS / Android 客户端：见 [macOS 桌面预览](macos-desktop.md) 或 [Android 客户端](android-client.md)
+- macOS 桌面预览：见 [macOS 桌面预览](macos-desktop.md)
 - 长期服务器与云端自动化：见 [Linux systemd 部署](../DEPLOYMENT.md) 或 [GitHub Actions](../GITHUB_ACTIONS.md)
 
 ## 1. 获取可验证程序

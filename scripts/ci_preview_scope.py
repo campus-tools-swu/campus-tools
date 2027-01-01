@@ -7,6 +7,11 @@ import re
 import subprocess
 from pathlib import Path
 
+# Inert since the Android client was retired: every entry below lived under
+# android/artwork/, which no longer exists, so preview_only is now unreachable
+# and every pull request runs the full CI as before. The mechanism is kept on
+# purpose -- deleting it touches six workflow gates, so that call belongs to
+# the monorepo merge instead of this cleanup.
 PREVIEWS = frozenset(
     {
         "android/artwork/previews/dark-home.png",

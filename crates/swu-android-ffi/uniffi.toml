@@ -1,4 +1,0 @@
-[bindings.kotlin]
-package_name = "io.github.maximorabyte.swucheckin.bindings"
-cdylib_name = "swu_android_ffi"
-android = true

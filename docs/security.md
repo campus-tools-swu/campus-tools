@@ -12,7 +12,7 @@
 - GitHub Actions 使用 Repository Secrets（含可选临时应急 `SWU_TOKEN`）
 - Windows 安装脚本和桌面版分别使用当前用户、当前机器绑定的 DPAPI 密文；不得将密文复制到其他账号/机器后期待可用
 - macOS 桌面仅在显式保存时使用系统文件型钥匙串；读取/清除也由按钮触发，token 仅在进程内存，失败不回退明文文件。完整边界见 [macOS 指南](macos-desktop.md)
-- Android 默认不保存账号；显式勾选后才使用 Android Keystore AES-256-GCM 加密账号文件，读取/清除由按钮触发，token 仅在进程内存。密文位于 `noBackupFilesDir`，应用禁止备份和数据迁移；详细行为见 [Android 指南](android-client.md)
+- Android 手动客户端（2027-01-01 起已停止交付，行为记录保留）默认不保存账号；显式勾选后才使用 Android Keystore AES-256-GCM 加密账号文件，读取/清除由按钮触发，token 仅在进程内存。密文位于 `noBackupFilesDir`，应用禁止备份和数据迁移；详细行为见 [Android 指南](android-client.md)
 - systemd 使用 `/etc/swu-checkin/credentials.env`（要求 `0600 root:root`，可按需加入 `SWUDK_AUTH_TOKEN`），或通过 `import-token` 写入受限的 `/var/lib/swu-checkin/auth-token-cache`
 - 凭据、验证码、token、ticket、OAuth state/code 不得进入命令行参数、Git、Issue、PR、截图或日志
 

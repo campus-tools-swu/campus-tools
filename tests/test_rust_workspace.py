@@ -9,7 +9,7 @@ def test_workspace_build_contract():
     manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     workspace = manifest["workspace"]
     assert set(workspace["members"]) >= {
-        f"crates/swu-{name}" for name in ("core", "platform", "ocr", "notify", "cli", "desktop", "android-ffi")
+        f"crates/swu-{name}" for name in ("core", "platform", "ocr", "notify", "cli", "desktop")
     }
     pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     assert workspace["package"]["rust-version"] == "1.89"

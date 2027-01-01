@@ -5,7 +5,7 @@ import sys
 
 
 def main():
-    for root in ("swu-notify", "swu-android-ffi", "swu-cli"):
+    for root in ("swu-notify", "swu-cli"):
         features = "--no-default-features" if root == "swu-cli" else "--all-features"
         tree = subprocess.run(
             [
