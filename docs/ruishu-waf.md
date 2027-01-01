@@ -43,10 +43,20 @@
    `/cas/login`。04:36 之前正是这样：`/cas/check` 已经 200，业务 XHR 却全 `http=0`（因为还在
    CAS 域上）。现在等页面自己跳（SDK 的 `validSuccess` 会 `submitCode(token)`），最多 12 秒没跳
    才用 `requestSubmit()` 补一刀（它触发 submit 事件）。
-8. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
-9. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
-10. **抓不到响应不算被拒**：拖完之后等 `/cas/check` 的窗口是 `SWUDK_TAC_CHECK_WAIT`（默认 8 秒，抓到就立刻返回）。2027-01-01 的 15 连败里有 10 次是**空捕获**——4 秒窗口等不到响应，看起来和被拒一模一样；同一晚还出现四次**距离完全相同**的尝试（`D=106.2` 三次、`D=26.8` 三次），因为 `openSliderImage_()` 有时把同一张图换回来。适配器现在按背景 data URL 的哈希认图，换回旧图就把目标点按 5/−5/10/−10/15 像素错开，日志里多带 `bg=<hash>` 与 `repeat` 便于事后核对。
-11. **已成功即跳过**：五个时点里任一记成成功终态（`1`/`2`/`5`）后，后续时点读到当日已有成功记录就直接退出 0，不再重复登录学校接口；`SWUDK_SKIP_IF_DONE=0` 可关掉该兜底。
+8. **只拖「当前实例」，没提交就替它补交一次**：SDK 在构造函数里 `window.currentCaptcha = this`
+   （`destroyWindow()` 才置空），这是 163 KB 混淆包唯一露在外面的入口。`pick()` 因此优先在
+   `window.currentCaptcha` 自己那棵子树里找控件（`live` 判据），每轮开始先让上一个实例
+   `destroyWindow()`——学校每点一次滑块就新建一份实例、旧的 DOM 不删，页面会越试越脏。另一半
+   问题在 SDK 内部：约 4 成的拖拽 `cap=0/0`（一个请求都没发），但快照里 `trackList` 有 20 多个
+   点、控制台同一时刻报 `Cannot read properties of undefined (reading 'offsetWidth')`——`up()`
+   第一句 `destroyEvent` 已经把监听摘掉，抛异常后就再也走不到 `endCallback`（真正的打包 + POST）。
+   所以没提交时我们自己调一次 `endCallback(data, captcha)`（`data` 的自定义编码也在它里面），
+   把这一轮救回来。判据与中间量都打在日志里：`cap=抓到/发出`、`sdk={w,h,end,n,live,id,fx,lx,mx}`、
+   `hit=`、`补交=`。
+9. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
+10. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
+11. **抓不到响应不算被拒**：拖完之后等 `/cas/check` 的窗口是 `SWUDK_TAC_CHECK_WAIT`（默认 8 秒，抓到就立刻返回）。2027-01-01 的 15 连败里有 10 次是**空捕获**——4 秒窗口等不到响应，看起来和被拒一模一样；同一晚还出现四次**距离完全相同**的尝试（`D=106.2` 三次、`D=26.8` 三次），因为 `openSliderImage_()` 有时把同一张图换回来。适配器现在按背景 data URL 的哈希认图，换回旧图就把目标点按 5/−5/10/−10/15 像素错开，日志里多带 `bg=<hash>` 与 `repeat` 便于事后核对。
+12. **已成功即跳过**：五个时点里任一记成成功终态（`1`/`2`/`5`）后，后续时点读到当日已有成功记录就直接退出 0，不再重复登录学校接口；`SWUDK_SKIP_IF_DONE=0` 可关掉该兜底。
 
 ## 线上验证（2027-01-02 凌晨）
 
@@ -78,6 +88,14 @@ body 一律 **500 + 一整页登录 HTML**。也就是说 `data` 必须是它那
 `new XMLHttpRequest()` 会自动被补上，`fetch` 不会——这正是最早两轮「check 只回 HTML」的真因，
 当时误判成了「服务端只认某种请求体」。`4001 / 基础校验失败` 是 tianai 的通用失败
 `BASIC_CHECK_FAIL`，具体原因（位置不对、轨迹为空）在这些响应里看不出来。
+
+**那个编码长什么样（下次接手从这里开始）**：一次 21 点轨迹的 `data` 是 373 个字符
+（`qbjf3pbqbjf3yT04I02Q00T02Q06e07j00q107v108700000100r1000001c1100p1000000m…`），中间是
+`1100⟨字符⟩1000000⟨字符⟩` 这类**定长记录**在重复——不是 deflate/lz-string 那种高熵串，更像它自己
+把每个轨迹点按定宽编码了一遍；开头两个 7 字符串 `qbjf3pb` / `qbjf3yT` 是同一格式的另两个数。
+`SWUDK_TAC_SAMPLE_DIR` 现在会把成对的 `{dest, snap, post}` 落成 `NN-submit.json`，配上
+`NN-bg.jpg` 就够离线试解了。`tac.min.js` 里没有 `lz-string`、没有 `JSON.stringify` 字面量，
+所以别往那两个方向找。
 
 ## 接口契约（2026-12-31 实测）
 

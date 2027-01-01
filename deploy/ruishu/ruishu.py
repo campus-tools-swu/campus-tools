@@ -667,7 +667,10 @@ JS_SNAP_REPORT = """() => {
     const d = window.__snap;
     if (!d) return null;
     const t = d.trackList || [];
+    // top/left 是小图被 SDK 摆在哪个位置（payload 里也带这两个数）。有了它，洞的 y 带就不必
+    // 再靠「小图 alpha 顶边 == 洞顶边」这个假设推——那是线上估偏的最可疑来源。
     return {w: d.bgImageWidth, h: d.bgImageHeight, end: d.end, n: t.length, live: window.__dragLive,
+            top: Math.round(d.top || 0), left: Math.round(d.left || 0)},
             id: String(d.currentCaptchaId || '').slice(8, 20),
             fx: t.length ? Math.round(t[0].x) : null,
             lx: t.length ? Math.round(t[t.length - 1].x) : null,
@@ -683,7 +686,12 @@ JS_FORCE_SUBMIT = """() => {
     const c = window.currentCaptcha;
     if (!c) return 'no-captcha';
     const d = c.currentCaptchaData;
-    if (!d || !(d.trackList || []).length) return 'no-track';
+    if (!d || !(d.trackList || []).length) {
+        // 带 id 才有诊断价值：id 变了 = 这一张已经被换掉（说明请求其实发出去了、validFail
+        // 已经 reloadCaptcha 建了新一道题）；id 没变且 n=0 = 我们的轨迹压根没进到它手里。
+        return 'no-track n=' + ((d && d.trackList) ? d.trackList.length : -1)
+            + ' id=' + String((d && d.currentCaptchaId) || '-').slice(8, 20);
+    }
     if (typeof c.endCallback !== 'function') return 'no-endCallback';
     if (!d.stopTime) d.stopTime = new Date();
     try { c.endCallback(d, c); return 'forced'; } catch (e) { return 'throw:' + e.message; }
