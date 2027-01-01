@@ -259,13 +259,13 @@ sudo swu-checkin-set-credentials --sync-notify
 | `/var/lib/swu-checkin/` | `swu-checkin:swu-checkin` `0700` | `status.json`（`0640`）、`checkin.lock`、`notified-*` |
 | `/etc/systemd/system/swu-checkin-v4.{service,timer}` | `root:root` `0644` | unit 文件 |
 
-依赖锁定（venv freeze，2026-12-30 实测）：`playwright==1.66.1`、`opencv-python-headless==5.1.0.95`、`numpy==2.5.5`、`ddddocr==1.6.1`、`onnxruntime==1.32.0`。复现时以 `requirements-v4.txt` 锁定版本安装，避免 pip 浮动到不兼容版本：
+依赖锁定（venv freeze，2026-12-30 实测）：`playwright==1.66.1`、`opencv-python-headless==5.1.0.95`、`numpy==2.5.5`、`ddddocr==1.6.1`、`onnxruntime==1.32.0`。复现时以 [`deploy/ruishu/requirements-v4.txt`](deploy/ruishu/requirements-v4.txt) 锁定版本安装，避免 pip 浮动到不兼容版本：
 
 ```bash
 # 1. 准备 venv（python >= 3.13），依赖版本按 venv freeze 锁定
 sudo install -d -m 0755 /opt/swu-checkin-v4
 python3.13 -m venv /opt/swu-checkin-v4/venv
-/opt/swu-checkin-v4/venv/bin/pip install -r requirements-v4.txt
+/opt/swu-checkin-v4/venv/bin/pip install -r deploy/ruishu/requirements-v4.txt
 
 # 2. 放置适配器与浏览器
 sudo install -m 0755 deploy/ruishu/ruishu.py /opt/swu-checkin-rust-v4/ruishu.py
@@ -282,6 +282,8 @@ systemd-analyze verify swu-checkin-v4.service swu-checkin-v4.timer
 sudo systemctl start swu-checkin-v4.service
 sudo systemctl enable --now swu-checkin-v4.timer   # 启用定时
 ```
+
+上面四步可以一条命令做完：`sudo bash deploy/ruishu/install-v4-server.sh [tag] [variant]`（默认 `v4.0.0 with-ocr`，用 `SWU_PY` 指定 ≥ 3.13 的解释器）。脚本按「Rust 发行包（内外两层 SHA-256 都验）→ venv + 适配器 + Chromium → unit」三段执行，旧版本留在 `/opt/swu-checkin-releases/<tag>` 里只换 symlink；**只安装不 enable timer**——`enable` 之后的第一次触发就是一次真实提交。
 
 v4 unit 复用既有 `swu-checkin` 专用用户与 `/var/lib/swu-checkin/status.json`（`0640`），因此通知器无需改动；切换到 v4 后停用旧 `swu-checkin.timer` 即可，回滚时反向操作（恢复 `/etc/swu-checkin/*.bak-*` unit 并重新 enable 旧 timer）。`TimeoutStartSec=600` 覆盖 TAC 12 轮 × 每轮拖拽的最坏耗时；适配器另有 `SWUDK_TAC_BUDGET`（默认 240 秒）总预算，`do_tac` 耗尽即记 `3` 退出，状态写入失败时 `finish()` 返回 `1`，systemd 侧可直接区分“业务失败”与“状态未落盘”。详见 [瑞数 WAF 与 TAC 滑块适配](docs/ruishu-waf.md)。
 
