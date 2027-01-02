@@ -6,6 +6,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,11 +22,17 @@ REPO = Path(__file__).resolve().parents[1]
 ADAPTER = REPO / "deploy" / "ruishu" / "ruishu.py"
 
 
-def _load_adapter() -> ModuleType:
+def _load_adapter(estimator: str = "edge") -> ModuleType:
+    """加载适配器。
+
+    do_tac 的合成夹具（那块假背景）是按「彩度压制」判据画的，所以测试默认跑 edge；
+    生产默认是哪一个由 `test_the_shipped_default_estimator_is_wash` 从源码钉住。
+    """
     spec = importlib.util.spec_from_file_location("swu_checkin_ruishu", ADAPTER)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.TAC_ESTIMATOR = estimator
     return module
 
 
@@ -877,6 +884,59 @@ def test_find_hole_edge_known_miss_is_pinned() -> None:
     assert got is not None
     assert got[0] == pytest.approx(25.0, abs=12.0), "这里读到 25、真值 285：已知失败"
     assert got[1] == pytest.approx(140.0, abs=1.0), "y 必须直接来自小图 alpha"
+
+
+def test_the_shipped_default_estimator_is_wash() -> None:
+    """默认估计器 = wash，这个结论要能在源码里读到。
+
+    同一探针、同一时段线上 A/B：wash 34 次提交过 3 次（9 %），老的「彩度压制」edge 是
+    1/54（1.9 %），而按服务端容错窗算的随机地板就是 3.3 % —— edge 基本等于在猜。
+    """
+    source = ADAPTER.read_text(encoding="utf-8")
+    match = re.search(r'SWUDK_TAC_ESTIMATOR",\s*"(\w+)"', source)
+    assert match is not None, "读不到估计器开关的默认值"
+    assert match.group(1) == "wash", "线上 A/B 已判定 wash 胜出，默认值要跟上"
+    doc = (REPO / "docs" / "ruishu-waf.md").read_text(encoding="utf-8")
+    assert "SWUDK_TAC_ESTIMATOR" in doc, "文档要写明怎么回退到 edge"
+
+
+def test_find_hole_wash_finds_a_synthetic_wash() -> None:
+    """前提测试：按真实渲染方式（洞处盖半透明灰、不画假罩）合成的图，wash 必须读准。
+
+    判据成立时它到底能不能用，跟线上真图混不混得进假灰罩是两件事，分开钉。
+    """
+    module = _load_adapter(estimator="wash")
+    bg_src, piece_src, want_x, want_y = _tianai_style_captcha()
+    got = module.find_hole_wash(bg_src, piece_src)
+    assert got is not None, "合成灰罩都读不到，wash 本身失效"
+    assert abs(got[0] - want_x) <= 3.0, f"合成洞在 {want_x}，估计到 {got[0]:.0f}"
+    assert abs(got[1] - want_y) <= 1.0, "y 必须直接来自小图 alpha"
+
+
+@pytest.mark.parametrize("name", ["09", "14"])
+def test_find_hole_wash_respects_the_generation_constraints(name: str) -> None:
+    """真图夹具上钉两条从服务端源码来的几何约束（不钉目测洞位，那批读数不可靠）。
+
+    1. y 直接取小图 alpha 顶边，估计时器自己不去搜；
+    2. x 只能落在服务端真的会生成出来的区间 [模板宽+5, 生成宽-模板宽-10] 里——区间外
+       拖过去必错；真假灰罩几乎同分时，日志要能看见第二名（`候选`）。
+    """
+    import cv2
+    import numpy as np
+
+    module = _load_adapter(estimator="wash")
+    bg = cv2.imread(str(TAC_SAMPLES / f"{name}-bg.jpg"))
+    alpha = cv2.imread(str(TAC_SAMPLES / f"{name}-piece.png"), cv2.IMREAD_UNCHANGED)[..., 3]
+    got = module.find_hole_wash(_tac_sample(name, "bg"), _tac_sample(name, "piece"))
+    assert got is not None, f"{name}: wash 在真样本上失效"
+    x, y, _score = got
+    ys, xs = np.where(alpha > 8)
+    assert y == float(int(ys.min())), f"{name}: y 不该自己去搜"
+    w = int(xs.max()) + 1
+    bw = bg.shape[1]
+    if bw - 2 * w - 5 > 0:
+        assert w + 5 <= x <= bw - w - 10, f"{name}: x={x} 服务端不可能生成"
+    assert len(module.WASH_CANDS) == 2, "灰罩真假难分时，第二名要进日志"
 
 
 def _tianai_style_captcha(hole_x: int = 210, hole_y: int = 60, size: int = 34):

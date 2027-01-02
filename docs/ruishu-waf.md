@@ -47,14 +47,17 @@
    （`destroyWindow()` 才置空），这是 163 KB 混淆包唯一露在外面的入口。`pick()` 因此优先在
    `window.currentCaptcha` 自己那棵子树里找控件（`live` 判据），每轮开始先让上一个实例
    `destroyWindow()`——学校每点一次滑块就新建一份实例、旧的 DOM 不删，页面会越试越脏。另一半
-   问题在 SDK 内部：约 4 成的拖拽 `cap=0/0`（一个请求都没发），但快照里 `trackList` 有 20 多个
-   点、控制台同一时刻报 `Cannot read properties of undefined (reading 'offsetWidth')`——`up()`
-   第一句 `destroyEvent` 已经把监听摘掉，抛异常后就再也走不到 `endCallback`（真正的打包 + POST）。
-   所以没提交时我们自己调一次 `endCallback(data, captcha)`（`data` 的自定义编码也在它里面），
-   把这一轮救回来。判据与中间量都打在日志里：`cap=抓到/发出`、`sdk={w,h,end,n,live,id,fx,lx,mx}`、
-   `hit=`、`补交=`。
+   另一半问题在**换题**：约 4 成的拖拽 `cap=0/0`（我们抓不到任何响应），先前怪到 SDK 的 `up()`
+   抛 `offsetWidth` 头上，2027-01-02 用「拖之前 / mouseup / 汇报时」三时刻的 captchaId 快照查清了
+   ——那些尝试里我们拖的实例在 mouseup 时确有 20 多个轨迹点，汇报时 `window.currentCaptcha` 却已是
+   **另一道题**（`same=false`、`nowId` 全新、`n=0`：失败回调已经把题换了），而补交读的是「当前实例」，
+   于是永远 `no-track`、白等到超时。改读 `window.__preCap`（真正被拖的那个实例）并把「数据已被
+   endCallback 置空」报成 `consumed` 之后，`cap=0/0` 从 4/9、5/15 降到 **0/20**。判据与中间量都打在
+   日志里：`cap=抓到/发出`、`sdk={preId,nowId,same,xrn,xrt,w,h,end,n,…}`、`hit=`、
+   `补交=forced|consumed|no-track`（`xrn` 来自浏览器自己的 Resource Timing，比我们那套抓包更难骗：
+   实测每尝试 +1，请求从来没少发过）。
 9. **复用既有通知链**：签到结果写入 `/var/lib/swu-checkin/status.json`（与 `swu-checkin-notify` 兼容），退出码沿用 Rust CLI 的状态语义，因此无需改动通知器即可复用 Telegram 汇总。
-10. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
+10. **总时长预算**：`do_tac` 以 `time.monotonic()` 计时，最多 `SWUDK_TAC_MAX_ATTEMPTS`（默认 25）轮换图，每轮开始前检查 `SWUDK_TAC_BUDGET`（默认 240 秒）；预算耗尽即 break 返回 `False`，由 `main()` 记 `4`（滑块校验失败），避免单轮滑块拖拽把 systemd `TimeoutStartSec` 拖爆。
 11. **抓不到响应不算被拒**：拖完之后等 `/cas/check` 的窗口是 `SWUDK_TAC_CHECK_WAIT`（默认 8 秒，抓到就立刻返回）。2027-01-01 的 15 连败里有 10 次是**空捕获**——4 秒窗口等不到响应，看起来和被拒一模一样；同一晚还出现四次**距离完全相同**的尝试（`D=106.2` 三次、`D=26.8` 三次），因为 `openSliderImage_()` 有时把同一张图换回来。适配器现在按背景 data URL 的哈希认图，换回旧图就把目标点按 5/−5/10/−10/15 像素错开，日志里多带 `bg=<hash>` 与 `repeat` 便于事后核对。
 12. **已成功即跳过**：五个时点里任一记成成功终态（`1`/`2`/`5`）后，后续时点读到当日已有成功记录就直接退出 0，不再重复登录学校接口；`SWUDK_SKIP_IF_DONE=0` 可关掉该兜底。
 
@@ -87,6 +90,42 @@ sdk={'w': 300, 'h': 180, 'end': 242, 'n': 20, 'id': '6f13c5eb5bc7', 'fx': 497, '
 离线那个「±12 px 命中 9/13」是拿我自己标的真值算的，标定的可疑处已经暴露过两次（03 号我目测洞在
 x≈230，估计给的是 359），**后续真值应该只用「服务器判过的位置」来定**——`NN-submit.json` 里的
 `dest` 就是它。
+
+### 判定式与几何（2027-01-02 从 tianai-captcha 服务端源码核对）
+
+之前所有的坐标推断都可以停用猜法了，源码里写得明白（`StandardSliderImageCaptchaGenerator` +
+`SimpleImageCaptchaValidator`）：
+
+```java
+randomX = randomInt(fixedTemplate.width + 5, bg.width - fixedTemplate.width - 10);   // 洞的位置
+randomY = randomInt(bg.height - fixedTemplate.height);
+cutImage = cut(bg, maskTemplate, randomX, randomY);            // 小图内容 = 洞里原来的照片
+overlay(bg, fixedTemplate, randomX, randomY);                  // 背景上的洞 = 灰罩（带描边）
+if (obfuscate) overlay(bg, obfuscateImage, obfuscateX, randomY); // 同 y 再画一块**假**灰罩
+matrixTemplate = 透明画布(activeTemplate.width, bg.height); overlay(cutImage, 0, randomY);
+
+// 判定：ori = randomX / 生成宽；calc = (末轨迹x - 首轨迹x) / 客户端上报的 bgImageWidth
+//       |calc - ori| <= tolerant（DEFAULT_TOLERANT = 0.02）
+```
+
+四条要记住的：
+
+1. 客户端上报的是**渲染宽 300**，所以容错 0.02 换算成我们能控制的量只有 **±6 CSS px**——
+   没有「大致对上」这回事，估偏 10 px 就是错。
+2. 小图画布与背景同高、内容摆在 `(0, randomY)` ⇒ **洞的 y 就是小图 alpha 包围盒的顶边**，不用搜。
+3. `randomX` 的取值区间是 `[模板宽+5, 生成宽-模板宽-10]`（本例约 `[115, 480]` 自然像素 ⇒
+   `dest ∈ [57, 240]` CSS，正好和实测的滑轨上限 `end=242` 对上，也反证生成宽就是 600）。
+4. **背景上有两块灰罩**：真洞和 `obfuscate` 假的，同一 y、假的那块尺寸被 `createObfuscate`
+   改过 ±20 px、alpha 0.5–0.8（比真的更显眼）。拿服务器判过的那张核对：真值 x≈210，
+   **显眼的那块灰在 x≈291**。所以「哪里灰就往哪里拖」会系统性地追到假的那块。
+
+**由此重做了识别层**：`find_hole_wash`——y 由 alpha 锁死，x 只在上面那个区间里搜，打分用
+「形状轮廓带上的梯度」+「罩内减罩外一圈的（1-彩度）×抹平度」两路各自标准化后相加，头两名候选
+进日志（`候选[[x,分],[x,分]]`）。线上 A/B（同一探针、同一时段）：**wash 34 次提交过 3 次（9 %），
+edge 同口径 1/54（1.9 %）**，随机地板按容错窗算是 3.3 %。老判据 ≈ 在猜，这不是玄学问题而是
+判据找错了特征（它找「彩度被压低」，而灰罩恰恰常常是假的那块）。默认已翻到 `wash`，
+`SWUDK_TAC_ESTIMATOR=edge` 可回退。样本还不够多（34），分离度暂时也不是可靠的置信度——
+三次通过全发生在头两名几乎同分（分离 <1）的时候，值得继续记。
 
 **纯 HTTP 路线卡在编码上**：给 `/cas/check` 补上两个头（`x-referer: <登录页>`、`content-type:
 application/json;charset=UTF-8`）之后，**原样重放学校自己那次成功的请求体**能拿到
@@ -200,7 +239,7 @@ unit 要点：专用 `swu-checkin` 用户、`ProtectSystem=strict`、`ProtectHom
 
 ## 已知边界
 
-- TAC 滑块识别基于图像特征，成功率受背景与光照影响；`SWUDK_TAC_MAX_ATTEMPTS`（默认 15）轮换图未通过会记 `4`（journal 里消息 `滑块校验失败`），由后续时点重试。
+- TAC 滑块识别基于图像特征，成功率受背景与光照影响；`SWUDK_TAC_MAX_ATTEMPTS`（默认 25）轮换图未通过会记 `4`（journal 里消息 `滑块校验失败`），由后续时点重试。
 - 瑞数签名机制或页面 DOM 变化时，需同步更新 `ruishu.py`；业务接口路径以本节「接口契约」为准，学校改版后先只读探测 `getKqInfo` 再改提交。
 - 本方案依赖本地 Chromium，资源占用高于纯 Rust CLI（一轮约 50 秒、峰值 337 MB）；单机运行即可，不需要并发多开。
 - 更彻底的方案已经落地为[纯 HTTP 主线](http-mainline.md)：登录直接走 `idm` 图形码 + `strEnc`，瑞数 412 由纯算求解，浏览器与滑块都不再参与（一轮 3.8 秒、峰值 78 MB）。本页的浏览器通路由此退为**兜底**——两条通路共用状态文件、`checkin.lock` 与退出码，timer 二选一启用。

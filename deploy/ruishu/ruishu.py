@@ -19,8 +19,8 @@ Env: SWUDK_USERNAME / SWUDK_PASSWORD (or read from /etc/swu-checkin/credentials.
      SWUDK_STATUS_FILE (default /var/lib/swu-checkin/status.json)
      SWUDK_LOCK_FILE (default /var/lib/swu-checkin/checkin.lock)
      SWUDK_TRUSTED_HOSTS (comma-separated, default ywtb.swu.edu.cn,ehallxgdt.swu.edu.cn)
-     SWUDK_TAC_BUDGET (seconds shared by every slider attempt, default 240)
-     SWUDK_TAC_MAX_ATTEMPTS (captcha reloads per run, default 15)
+     SWUDK_TAC_BUDGET (seconds shared by every slider attempt, default 300)
+     SWUDK_TAC_MAX_ATTEMPTS (captcha reloads per run, default 25)
      SWUDK_TAC_CHECK_WAIT (seconds to wait for the TAC check response, default 8)
      SWUDK_TAC_TM_MIN_SCORE (仅日志参考：模板分数低于它说明路线失效, default 0.35)
      SWUDK_TAC_EDGE_MIN_RING_CHROMA (洞外一圈彩度低于此值则不可判, default 4)
@@ -72,10 +72,10 @@ PROBE_PENDING = 6
 # Upper bound for the whole do_tac loop so the v4 oneshot stays within the
 # systemd TimeoutStartSec even when every slider attempt fails.  Budget is shared
 # between attempts and drag steps; a slow TAC solve must still record its status.
-TAC_BUDGET = float(os.environ.get("SWUDK_TAC_BUDGET", "240"))
+TAC_BUDGET = float(os.environ.get("SWUDK_TAC_BUDGET", "300"))
 # One submission per captcha picture (see do_tac), so attempts now mean
 # "each picture is tried once"; 15 reloads stay well inside TimeoutStartSec.
-TAC_MAX_ATTEMPTS = int(os.environ.get("SWUDK_TAC_MAX_ATTEMPTS", "15"))
+TAC_MAX_ATTEMPTS = int(os.environ.get("SWUDK_TAC_MAX_ATTEMPTS", "25"))
 # How long to wait for the /cas/check response after a drag.  The old 4 s window
 # logged 10 of 15 attempts as an empty capture on 2027-01-01, which is
 # indistinguishable from a rejected slide; the wait returns as soon as a body
@@ -102,9 +102,10 @@ TAC_EDGE_Y_SLACK = int(os.environ.get("SWUDK_TAC_EDGE_Y_SLACK", "3"))
 # 提交时在算出的位移上再叠一个常数偏移（CSS px），逗号分隔的阶梯按次轮换：连拒时哪一档
 # 开始通过，就把「估计器有没有系统偏差、偏多少」直接量出来（服务端容错 ±12 px，阶梯步长
 # 取 20 px 略大于容错窗才分得开）。空 = 不偏移。
-# 估计器开关：edge = 老的「彩度压制」判据；wash = 按灰罩轮廓 + 抹平度（见 find_hole_wash）。
-# 默认还是老的，新估计器要拿线上的真判定 A/B 赢了再翻默认。
-TAC_ESTIMATOR: str = os.environ.get("SWUDK_TAC_ESTIMATOR", "edge").strip() or "edge"
+# 估计器开关：wash = 按灰罩轮廓 + 抹平度（见 find_hole_wash）；edge = 老的「彩度压制」。
+# 2027-01-02 线上 A/B：wash 34 次提交过 3 次（9 %），edge 同口径 1/54（1.9 %），随机地板 3.3 %；
+# 单轮全失败的概率从 0.75 降到 0.24（按 15 次/轮算），所以默认翻到 wash，edge 留作回退。
+TAC_ESTIMATOR: str = os.environ.get("SWUDK_TAC_ESTIMATOR", "wash").strip() or "wash"
 TAC_OFFSET_LADDER: tuple = tuple(
     float(x) for x in os.environ.get("SWUDK_TAC_OFFSET_LADDER", "").replace(" ", "").split(",") if x
 )
@@ -501,7 +502,8 @@ def find_hole_wash(bg_src: str, piece_src: str) -> tuple[float, float, float] | 
     ).astype(np.float32)
     ring = ((cv2.dilate(shape, np.ones((17, 17), np.uint8)) > 0) & (shape == 0)).astype(np.float32)
     nb, ni, nr = float(band.sum()), float(inside.sum()), float(ring.sum())
-    lo, hi = ww, bg.shape[1] - ww - 1
+    # 服务端取值区间 randomX ∈ [模板宽+5, 生成宽-模板宽-10]（alpha 包围盒宽 ≈ 模板宽）
+    lo, hi = ww + 5, bg.shape[1] - ww - 10
     if hi <= lo:
         lo, hi = 0, max(bg.shape[1] - ww, 1)
     edges: list = []
