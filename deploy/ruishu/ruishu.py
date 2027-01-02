@@ -19,8 +19,8 @@ Env: SWUDK_USERNAME / SWUDK_PASSWORD (or read from /etc/swu-checkin/credentials.
      SWUDK_STATUS_FILE (default /var/lib/swu-checkin/status.json)
      SWUDK_LOCK_FILE (default /var/lib/swu-checkin/checkin.lock)
      SWUDK_TRUSTED_HOSTS (comma-separated, default ywtb.swu.edu.cn,ehallxgdt.swu.edu.cn)
-     SWUDK_TAC_BUDGET (seconds shared by every slider attempt, default 240)
-     SWUDK_TAC_MAX_ATTEMPTS (captcha reloads per run, default 15)
+     SWUDK_TAC_BUDGET (seconds shared by every slider attempt, default 300)
+     SWUDK_TAC_MAX_ATTEMPTS (captcha reloads per run, default 25)
      SWUDK_TAC_CHECK_WAIT (seconds to wait for the TAC check response, default 8)
      SWUDK_TAC_TM_MIN_SCORE (仅日志参考：模板分数低于它说明路线失效, default 0.35)
      SWUDK_TAC_EDGE_MIN_RING_CHROMA (洞外一圈彩度低于此值则不可判, default 4)
@@ -72,10 +72,10 @@ PROBE_PENDING = 6
 # Upper bound for the whole do_tac loop so the v4 oneshot stays within the
 # systemd TimeoutStartSec even when every slider attempt fails.  Budget is shared
 # between attempts and drag steps; a slow TAC solve must still record its status.
-TAC_BUDGET = float(os.environ.get("SWUDK_TAC_BUDGET", "240"))
+TAC_BUDGET = float(os.environ.get("SWUDK_TAC_BUDGET", "300"))
 # One submission per captcha picture (see do_tac), so attempts now mean
 # "each picture is tried once"; 15 reloads stay well inside TimeoutStartSec.
-TAC_MAX_ATTEMPTS = int(os.environ.get("SWUDK_TAC_MAX_ATTEMPTS", "15"))
+TAC_MAX_ATTEMPTS = int(os.environ.get("SWUDK_TAC_MAX_ATTEMPTS", "25"))
 # How long to wait for the /cas/check response after a drag.  The old 4 s window
 # logged 10 of 15 attempts as an empty capture on 2027-01-01, which is
 # indistinguishable from a rejected slide; the wait returns as soon as a body
@@ -102,6 +102,10 @@ TAC_EDGE_Y_SLACK = int(os.environ.get("SWUDK_TAC_EDGE_Y_SLACK", "3"))
 # 提交时在算出的位移上再叠一个常数偏移（CSS px），逗号分隔的阶梯按次轮换：连拒时哪一档
 # 开始通过，就把「估计器有没有系统偏差、偏多少」直接量出来（服务端容错 ±12 px，阶梯步长
 # 取 20 px 略大于容错窗才分得开）。空 = 不偏移。
+# 估计器开关：wash = 按灰罩轮廓 + 抹平度（见 find_hole_wash）；edge = 老的「彩度压制」。
+# 2027-01-02 线上 A/B：wash 34 次提交过 3 次（9 %），edge 同口径 1/54（1.9 %），随机地板 3.3 %；
+# 单轮全失败的概率从 0.75 降到 0.24（按 15 次/轮算），所以默认翻到 wash，edge 留作回退。
+TAC_ESTIMATOR: str = os.environ.get("SWUDK_TAC_ESTIMATOR", "wash").strip() or "wash"
 TAC_OFFSET_LADDER: tuple = tuple(
     float(x) for x in os.environ.get("SWUDK_TAC_OFFSET_LADDER", "").replace(" ", "").split(",") if x
 )
@@ -131,6 +135,7 @@ TZ = ZoneInfo("Asia/Shanghai")
 
 CHECK: list = []  # captured /cas/check response bodies
 REQ: list = []  # 拖之后真的发出的 check **请求**（响应可能没回来）——用来区分「SDK 没提交」
+WASH_CANDS: list = []  # 新估计器的头两名候选 [x, 分]：真洞 / 混淆罩，只用于日志
 REQ_HEADERS: list = []  # 学校自己那次 check 的头，逐头对照用（x-referer 就是这么发现的）
 LAST_POST: list = []  # 最近一次 check 请求体的原文（只留一条），配合 sdk 快照存样本用
 REQ_BODIES: list = []  # 学校自己那次 check 的**完整请求体**：原样重放一次，好分清 500 是 body 不对还是通道不对
@@ -437,6 +442,97 @@ def find_hole_edge(bg_src: str, piece_src: str) -> tuple[float, float, float] | 
     return float(idx % score.shape[1] + _EDGE_PAD), float(lo + idx // score.shape[1] + _EDGE_PAD), peak
 
 
+def find_hole_wash(bg_src: str, piece_src: str) -> tuple[float, float, float] | None:
+    """按「背景上被画了一块带描边的灰罩」这条生成侧的物理事实定位洞的左边缘。
+
+    官方 `StandardSliderImageCaptchaGenerator.doGenerateCaptchaImage` 做的事是确定的：
+
+        cutImage = cut(bg, maskTemplate, randomX, randomY)        # 小图内容 = 洞里原来的照片
+        overlay(bg, fixedTemplate, randomX, randomY)              # 背景上的洞 = 灰罩（带描边）
+        if obfuscate: overlay(bg, obfuscate, obfuscateX, randomY)  # **同一个 y** 再画一块假罩
+        matrixTemplate = 透明画布(activeTemplate宽, 背景高)，cutImage 摆在 (0, randomY)
+
+    三条推论直接决定算法：
+
+    1. 洞不是「彩度低的区域」，而是**形状轮廓把背景切断了一次**——罩的描边在背景上留下一圈强
+       梯度，罩内则被抹成一片灰（局部方差塌下去）。所以两路信号都算：轮廓带上的梯度均值，加上
+       「罩内减罩外一圈」的抹平-变灰度。
+    2. y **不用搜**：小图画布与背景同高、摆在 (0, randomY)，alpha 包围盒的顶边就是 randomY。
+    3. `randomX ∈ [模板宽+5, 背景宽-模板宽-10]`——搜索范围照抄，免得估出一个拖得到的范围外位置。
+
+    假罩（obfuscate）与真罩同 y，但尺寸被 `createObfuscate` 改过 ±20 px，在这个形状下得分天然
+    低一截；万一两个都高，头两名一起进日志（`候选=[[真,分],[假,分]]`），线上能看出是不是选错了。
+    容错是官方 `DEFAULT_TOLERANT = 0.02`，而 `calc = 位移 / 客户端上报的 300`
+    ⇒ 换算成 CSS 只有 ±6 px：估偏 10 px 就是错，没有「大致对」这回事。
+    """
+    import cv2
+    import numpy as np
+
+    bg = _decode_data_image(bg_src)
+    piece = _decode_data_image(piece_src, keep_alpha=True)
+    if bg is None or piece is None:
+        log("wash=None: 解码失败（背景或小图）")
+        return None
+    if piece.ndim != 3 or piece.shape[2] < 4:
+        log("wash=None: 小图没有 alpha 通道")
+        return None
+    alpha = piece[..., 3]
+    ys, xs = np.where(alpha > 8)
+    if ys.size == 0:
+        log("wash=None: 小图全透明")
+        return None
+    y0, y1, x1 = int(ys.min()), int(ys.max()), int(xs.max())
+    shape = (alpha[y0 : y1 + 1, 0 : x1 + 1] > 128).astype(np.uint8)
+    hh, ww = shape.shape
+    if hh < 20 or ww < 20 or y1 >= bg.shape[0] or ww >= bg.shape[1]:
+        log(f"wash=None: 形状 {ww}x{hh} 摆不进背景 {bg.shape[1]}x{bg.shape[0]}")
+        return None
+    g = cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3)
+    mag = cv2.sqrt(gx * gx + gy * gy)
+    chroma = (bg.astype(np.float32).max(2) - bg.astype(np.float32).min(2)) / 255.0
+    box = cv2.boxFilter(g, -1, (9, 9))
+    sq = cv2.boxFilter(g * g, -1, (9, 9))
+    flat = np.clip(1.0 - np.sqrt(np.maximum(sq - box * box, 0)) / 40.0, 0.0, 1.0)
+    wash = (1.0 - chroma) * flat
+    inside = shape.astype(np.float32)
+    band = (
+        (cv2.dilate(shape, np.ones((5, 5), np.uint8)) > 0) & (cv2.erode(shape, np.ones((3, 3), np.uint8)) == 0)
+    ).astype(np.float32)
+    ring = ((cv2.dilate(shape, np.ones((17, 17), np.uint8)) > 0) & (shape == 0)).astype(np.float32)
+    nb, ni, nr = float(band.sum()), float(inside.sum()), float(ring.sum())
+    # 服务端取值区间 randomX ∈ [模板宽+5, 生成宽-模板宽-10]（alpha 包围盒宽 ≈ 模板宽）
+    lo, hi = ww + 5, bg.shape[1] - ww - 10
+    if hi <= lo:
+        lo, hi = 0, max(bg.shape[1] - ww, 1)
+    edges: list = []
+    washes: list = []
+    for x in range(lo, hi + 1):
+        win_m = mag[y0 : y0 + hh, x : x + ww]
+        win_w = wash[y0 : y0 + hh, x : x + ww]
+        edges.append(float((win_m * band).sum() / max(nb, 1.0)))
+        ins = float((win_w * inside).sum() / max(ni, 1.0))
+        rr = float((win_w * ring).sum() / max(nr, 1.0))
+        washes.append(ins - rr)
+    e = np.asarray(edges)
+    ws = np.asarray(washes)
+
+    def z(a):  # 两路量纲差着两个数量级（梯度 vs 0-1），各自标准化后再相加
+        sd = float(a.std())
+        return (a - float(a.mean())) / (sd if sd > 1e-6 else 1.0)
+
+    total = z(e) + z(ws)
+    order = np.argsort(total)[::-1]
+    best = int(order[0])
+    alt = next((int(i) for i in order[1:] if abs(int(i) - best) > 40), None)
+    WASH_CANDS[:] = [
+        [lo + best, round(float(total[best]), 2)],
+        [lo + alt if alt is not None else -1, round(float(total[alt]), 2) if alt is not None else 0.0],
+    ]
+    return float(lo + best), float(y0), float(total[best])
+
+
 def find_hole_template(bg_src: str, piece_src: str) -> tuple[float, float, float] | None:
     """Locate the hole by matching the slider piece against the background.
 
@@ -639,6 +735,8 @@ JS_DRAG_DISPATCH = (
         clientX: x, clientY: y, pageX: x + window.scrollX, pageY: y + window.scrollY,
     }));
     const startX = r.x + r.width / 2;
+    window.__preCap = window.currentCaptcha || null;
+    window.__preSnap = (window.currentCaptcha || {}).currentCaptchaData || null;
     fire('mousedown', btn, startX);
     await sleep(40 + Math.random() * 50);
     const steps = 18 + Math.floor(Math.random() * 9);
@@ -664,17 +762,37 @@ JS_DRAG_DISPATCH = (
 # `window.currentCaptcha = this`，destroyWindow() 才清）。它是混淆包唯一露在外面的入口，
 # 判定式 `(lastTrack.x - firstTrack.x) / bgImageWidth` 里那个分母就只有这里能读到。
 JS_SNAP_REPORT = """() => {
+    const tid = (d) => String((d && d.currentCaptchaId) || '-').slice(8, 20);
+    const c = window.currentCaptcha;
+    const nd = (c && c.currentCaptchaData) || null;
+    // 三个时刻对齐着看：preId = 按下之前那道题、id = mouseup 那一刻那份数据、
+    // nowId = 汇报时当前实例的数据；same = 当前实例还是不是拖之前那个。
+    // 线上 4 成的 cap=0/0（一个请求都没抓到）就在这儿定性：
+    //   same=false 或 nowId 变了 ⇒ 中途 SDK 换过题（说明其实提交过、失败回调 reload 了新题，
+    //   是我们抓响应/等待的环节漏了）；
+    //   same=true 且 nowId == id ⇒ 数据被原地清空或压根没提交（回调那一段的问题）。
+    const out = {preId: tid(window.__preSnap), nowId: tid(nd), same: !!c && c === window.__preCap};
+    // xrn/xrt：这一页到此刻真正发出去过多少次 /cas/check、最后一次耗时多少毫秒——浏览器自己的
+    // Resource Timing，和我们的抓包无关。白拖那一轮它 +1 ⇒ 请求确实发了、是我们漏抓；不涨 ⇒
+    // SDK 压根没发。
+    try {
+        const en = performance.getEntriesByType('resource')
+            .filter((e) => e.name.indexOf('/cas/check') >= 0);
+        out.xrn = en.length;
+        out.xrt = en.length ? Math.round(en[en.length - 1].responseEnd - en[en.length - 1].startTime) : 0;
+    } catch (e) { out.xrn = -1; }
     const d = window.__snap;
-    if (!d) return null;
+    if (!d) return out;
     const t = d.trackList || [];
     // top/left 是小图被 SDK 摆在哪个位置（payload 里也带这两个数）。有了它，洞的 y 带就不必
     // 再靠「小图 alpha 顶边 == 洞顶边」这个假设推——那是线上估偏的最可疑来源。
-    return {w: d.bgImageWidth, h: d.bgImageHeight, end: d.end, n: t.length, live: window.__dragLive,
-            top: Math.round(d.top || 0), left: Math.round(d.left || 0)},
-            id: String(d.currentCaptchaId || '').slice(8, 20),
-            fx: t.length ? Math.round(t[0].x) : null,
-            lx: t.length ? Math.round(t[t.length - 1].x) : null,
-            mx: Math.round(d.moveX || 0)};
+    out.w = d.bgImageWidth; out.h = d.bgImageHeight; out.end = d.end; out.n = t.length;
+    out.live = window.__dragLive; out.top = Math.round(d.top || 0);
+    out.left = Math.round(d.left || 0); out.id = tid(d);
+    out.fx = t.length ? Math.round(t[0].x) : null;
+    out.lx = t.length ? Math.round(t[t.length - 1].x) : null;
+    out.mx = Math.round(d.moveX || 0);
+    return out;
 }"""
 
 
@@ -683,14 +801,22 @@ JS_SNAP_REPORT = """() => {
 # 一个请求都没发」。endCallback 是 SDK 打包并 POST 的那个回调（`data` 的编码也在它里面），
 # 我们自己调它补交一次即可，不必重来一遍拖拽。
 JS_FORCE_SUBMIT = """() => {
-    const c = window.currentCaptcha;
+    const tid = (d) => String((d && d.currentCaptchaId) || '-').slice(8, 20);
+    // 补交必须用「我们刚拖的那个实例」（__preCap），不能用 window.currentCaptcha：2027-01-02
+    // 的三时刻快照显示，cap=0/0 的那些尝试里当前实例早已是另一道题（same=false、nowId 全新、
+    // n=0），拿它补交永远只会得到 no-track。
+    const c = window.__preCap || window.currentCaptcha;
     if (!c) return 'no-captcha';
     const d = c.currentCaptchaData;
-    if (!d || !(d.trackList || []).length) {
-        // 带 id 才有诊断价值：id 变了 = 这一张已经被换掉（说明请求其实发出去了、validFail
-        // 已经 reloadCaptcha 建了新一道题）；id 没变且 n=0 = 我们的轨迹压根没进到它手里。
-        return 'no-track n=' + ((d && d.trackList) ? d.trackList.length : -1)
-            + ' id=' + String((d && d.currentCaptchaId) || '-').slice(8, 20);
+    if (!d) {
+        // endCallback 收尾时会把自己那份数据置空——「旧实例的数据没了」正是「回调已经跑完」的
+        // 指纹（那种情况下 POST 也发出去了，重发只会得 4000 已失效），所以只报结论不重发。
+        return window.__snap ? ('consumed n=' + ((window.__snap.trackList || []).length)
+                                                    + ' id=' + tid(window.__snap))
+                             : 'no-data';
+    }
+    if (!(d.trackList || []).length) {
+        return 'no-track n=' + d.trackList.length + ' id=' + tid(d);
     }
     if (typeof c.endCallback !== 'function') return 'no-endCallback';
     if (!d.stopTime) d.stopTime = new Date();
@@ -992,7 +1118,11 @@ def do_tac(pg) -> bool:
         else:
             piece_kind = "none" if not piece else f"bad:{type(piece).__name__}"
         tm = find_hole_template(src, piece) if src and piece else None
-        edge = find_hole_edge(src, piece) if src and piece else None
+        edge = (
+            (find_hole_wash(src, piece) if TAC_ESTIMATOR == "wash" else find_hole_edge(src, piece))
+            if src and piece
+            else None
+        )
         if not geo or edge is None:
             reloads += 1
             log(f"tac attempt={attempt} edge=None piece={piece_kind} reloads={reloads}")
@@ -1001,7 +1131,8 @@ def do_tac(pg) -> bool:
         # 窗）命中 11/13，而色域掩膜质心只有 1/15、Canny 模板分数只有 0.07–0.16。掩膜和
         # 模板从此不参与决策（此前它们拿过否决权，把唯一可用的估计连挡 14 次，见 #161），
         # 只留在日志里做漂移对照：delta 是新旧两路之差，突然变大说明学校换了渲染方式。
-        est = "edge"
+        est = TAC_ESTIMATOR if TAC_ESTIMATOR == "wash" else "edge"
+        est_part = f" 候选{WASH_CANDS}" if est == "wash" else ""
         delta = abs(edge[0] - hole[0]) if hole is not None else None
         hole = (edge[0], edge[1])
         dest = slider_drag_distance(hole[0], float(geo.get("nw") or 0), float(geo["bg"]["w"]))
@@ -1052,7 +1183,16 @@ def do_tac(pg) -> bool:
         tm_part = f"{tm[0]:.1f}/{tm[2]:.2f}" if tm else "None"
         delta_part = f" delta={delta:.1f}" if delta is not None else ""
         # cap= 抓到的 /cas/check 响应条数：body 为空时分得清「学校根本没判」和「判了没抓到」
-        snap_part = f" sdk={snap}" if snap else ""
+        # 快照现在总有值（否则说明 evaluate 本身挂了）。提交了就只带 id/mx 省日志，
+        # 没提交、或者中途被换过题，才把整份摆出来。
+        snap_part = ""
+        if snap:
+            changed = snap.get("preId") != snap.get("nowId") or snap.get("same") is False
+            if body and not changed:
+                keys = ("id", "mx", "xrn")
+                snap_part = " sdk={" + ", ".join(f"{k}: {snap.get(k)}" for k in keys) + "}"
+            else:
+                snap_part = f" sdk={snap}"
         if forced and forced != "forced":
             snap_part += f" 补交={forced[:40]}"
         cap_part = f" cap={len(CHECK)}/{len(REQ)}{snap_part}"
@@ -1062,7 +1202,7 @@ def do_tac(pg) -> bool:
             if TRAFFIC:
                 cap_part += f" 请求[{' '.join(dict.fromkeys(TRAFFIC))[:110]}]"
         log(
-            f"tac attempt={attempt} D={dest:.1f} est={est}{delta_part}{cap_part} tm={tm_part} "
+            f"tac attempt={attempt} D={dest:.1f} est={est}{est_part}{delta_part}{cap_part} tm={tm_part} "
             f"piece={piece_kind} w={geo.get('off')}/{round(geo['bg']['w'])}"
             f"{' repeat' if repeats else ''} src={src_part}"
             f" hit={geo.get('hit')} tips={tips or '—'} check={body[:110]}"
